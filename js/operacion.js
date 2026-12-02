@@ -118,7 +118,7 @@
       else if (f && f.estado === 'aprobada') e = 'tarde';
       else if (f && f.estado === 'recibida') e = 'revision';
       else if (f && (f.estado === 'observada' || f.estado === 'rechazada')) e = 'observada';
-      else if (cli) e = 'porEmitir';
+      else if (X.coberturaDe(r, p.semana, X.mesCarga ? X.mesCarga(p.creado) : '').ok) e = 'porEmitir';   // v2.4.88: solo si pagó ese mes
       else e = 'falta';
       // Un grupo solo cuenta en los pagos que libera: quien ya está habilitado con su factura no figura con excepción
       if (ex && ex.grupo && e !== 'excepcion') ex = null;

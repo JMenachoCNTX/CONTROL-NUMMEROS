@@ -172,7 +172,7 @@
       }
       if (s.nombreSistema) r.nombreSistema = true;
       if (!r.nombre && s.nombre) { r.nombre = s.nombre; r.nombreSistema = true; }   // la ficha del robot vino sin nombre: el de la planilla
-      var item = { semana: s.semana, rango: s.rango || '', importe: Number(s.importe) || 0, ciudad: s.ciudad || '', _doc: s._id, _orden: s.orden || 0, rebote: s.rebote || null };
+      var item = { semana: s.semana, rango: s.rango || '', importe: Number(s.importe) || 0, ciudad: s.ciudad || '', _doc: s._id, _orden: s.orden || 0, rebote: s.rebote || null, creado: s.creado || null };
       if (s.estado === 'pendiente') { item.estado = 'Pendiente'; r.pendientes.push(item); }
       else if (s.estado === 'en_planilla') { item.estado = 'En planilla'; item.planilla = s.planilla || ''; r.enPlanilla.push(item); }
       else if (s.estado === 'no_habilitado') { item.estado = 'No habilitado'; r.noHab.push(item); }

@@ -90,23 +90,33 @@
     var hay = null; if (D.repartidores) D.repartidores.forEach(function (x) { if (!hay && String(x.id) === String(id)) hay = x; });
     return hay;
   }
+  // Mes (AAAA-MM, hora de Bolivia) en que se cargó la semana en CONTROL; las fechas de pago «AAAA-MM-DD» se toman tal cual
+  function mesDe(v) {
+    if (!v) return '';
+    var t = String(v).match(/^(\d{4})-(\d{2})-\d{2}$/); if (t) return t[1] + '-' + t[2];
+    var d = X.aFecha(v); return d ? X.clientesCONTAX.mesBO(d.getTime()) : '';
+  }
+  X.mesCarga = mesDe;
   function listaFacturacion() {
     var filas = [], ya = {};
     var agregar = function (r, id, nombre, semana, importe, tipo, extra) {
       var k = id + '|' + semana; if (ya[k]) return; ya[k] = 1;
-      var uid = r ? r.uid : X.idSeguro(id), f = facturaDe(uid, semana), cli = r ? X.clienteDe(r) : X.clienteDe({ id: id, nombre: nombre });
+      var uid = r ? r.uid : X.idSeguro(id), f = facturaDe(uid, semana);
+      // v2.4.88: es «CONTAX» solo si el cliente pagó el mes en que se cargó la semana (o uno posterior) y CONTAX no desistió (igual que el Panel)
+      var cob = X.coberturaDe(r || { id: id, nombre: nombre }, semana, (extra && extra.mesCarga) || ''), cli = cob.ok || f ? cob.cli : null;
       var e = !f ? (cli ? 'porEmitir' : 'falta') : f.origen === 'contax' ? 'contax' : f.estado === 'aprobada' ? 'aprobada' : f.estado === 'recibida' ? 'subida' : 'observada';
       filas.push(Object.assign({ r: r, id: String(id), nombre: nombre || (r && r.nombre) || '', celular: (r && r.celular) || '', semana: semana, importe: Number(importe) || 0,
-        tipo: tipo, cliente: cli, contador: cli ? 'CONTAX' : 'OTRO', f: f, estado: e, tiene: e === 'aprobada' || e === 'contax' || e === 'subida' }, extra || {}));
+        tipo: tipo, cliente: cli, contador: cli ? 'CONTAX' : 'OTRO', f: f, estado: e, tiene: e === 'aprobada' || e === 'contax' || e === 'subida',
+        sinPago: !cli && cob.cli && cob.sinPago, desistida: !cli && cob.desistida, cubre: cob.cubre }, extra || {}));
     };
     if (D.repartidores) D.repartidores.forEach(function (r) {
-      (r.pendientes || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'pendiente', { rango: p.rango }); });
+      (r.pendientes || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'pendiente', { rango: p.rango, mesCarga: mesDe(p.creado) }); });
       // Enviados a pagar (en una planilla del banco sin confirmar): también necesitan su factura, por ejemplo los habilitados por excepción
-      (r.enPlanilla || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'enviado', { rango: p.rango }); });
+      (r.enPlanilla || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'enviado', { rango: p.rango, mesCarga: mesDe(p.creado) }); });
     });
     (D.hist || []).forEach(function (h) {
       if (!h.sinFactura) return;   // pagado sin factura (vacío o «Pago Retenido» de la hoja)
-      agregar(repDe(h.id), h.id, h.nombre, h.semana, h.importe, 'retenido', { rango: h.rango, fechaPago: h.fecha });
+      agregar(repDe(h.id), h.id, h.nombre, h.semana, h.importe, 'retenido', { rango: h.rango, fechaPago: h.fecha, mesCarga: mesDe(h.fecha) });
     });
     (D.histDeuda || []).forEach(function (h) { agregar(repDe(h.id), h.id, h.nombre, h.semana, h.importe, 'hoja', { rango: h.rango }); });
     filas.sort(function (a, b) { return X.normal(a.nombre).localeCompare(X.normal(b.nombre)) || (X.ordenSemana(a.semana) - X.ordenSemana(b.semana)); });
@@ -148,7 +158,7 @@
         { t: 'ID', html: function (x) { return '<span class="num">' + esc(x.id) + '</span>'; } },
         { t: 'Nombre', html: function (x) { return '<b>' + esc(x.nombre) + '</b>' + (x.tipo === 'retenido' ? '<span class="sub">' + X.chip('neutro', 'Pagado sin factura ' + X.fecha(x.fechaPago)) + '</span>' : x.tipo === 'enviado' ? '<span class="sub">' + X.chip('pend', 'Enviado a pagar') + '</span>' : x.tipo === 'hoja' ? '<span class="sub">' + X.chip('neutro', /G?2025$/.test(String(x.semana)) ? 'Gestión 2025 · pago no cargado en CONTROL' : 'Sistema anterior · sin pago registrado') + '</span>' : ''); } },
         { t: 'Importe', clase: 'monto', html: function (x) { return '<b>' + bs(x.importe) + '</b>'; } },
-        { t: 'Contador', html: function (x) { return x.cliente ? X.chip('contax', 'CONTAX') : '<span class="muted">Otro</span>'; } },
+        { t: 'Contador', html: function (x) { return x.cliente ? X.chip('contax', 'CONTAX') : x.desistida ? '<span class="muted">Otro</span><span class="sub" title="' + esc(x.desistida.motivo || '') + '">' + X.chip('mal', 'CONTAX desistió') + '</span>' : x.sinPago ? '<span class="muted">Otro</span><span class="sub" title="Es cliente de CONTAX, pero no pagó el mes en que se cargó esta semana' + (x.cubre ? ' (pagó hasta ' + esc(x.cubre) + ')' : '') + '. La factura la trae el repartidor.">' + X.chip('pend', 'Cliente sin pago de ese mes') + '</span>' : '<span class="muted">Otro</span>'; } },
         { t: 'Semana', html: function (x) { return esc(X.semanaCorta(x.semana)); } },
         { t: '¿Emitida?', html: function (x) { var e = ESTADO_LF[x.estado]; return X.chip(e[0], e[1]); } },
         { t: 'Emisor', html: function (x) { return x.f ? esc(x.f.razonEmisor || x.f.nombre || '') : '<span class="muted">❌</span>'; } },

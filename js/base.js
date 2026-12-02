@@ -802,7 +802,8 @@
   }
   function msDe(f) { var d = aFecha(f); return d ? d.getTime() : 0; }
   /* Lee una colección con copia local. o = { completa: query, cambios: query sobre la colección entera,
-     vale: fn(dato) que dice si el documento va (si no, se quita), forzar: true = leer todo,
+     vale: fn(dato) que dice si el documento va (si no, se quita), forzar: true = leer todo, dias: cada cuántos días se lee todo (1),
+     reducir: fn(dato) → lo que se guarda en la copia (para colecciones grandes),
      campo: fecha de cambio ('actualizado' = Timestamp; '_upd' = milisegundos, como en el Panel), dueno: uid de la sesión } → {docs: {id: dato}, leidos} */
   function leerConCopia(nombre, o) {
     var k = copiaClave(nombre, o.dueno), hoy = hoyISO(), campo = o.campo || 'actualizado', num = campo === '_upd';
@@ -811,10 +812,12 @@
       copiaGuardar(k, { dia: dia, max: max, datos: t });
     };
     return copiaLeer(k).then(function (c) {
-      if (!c || c.dia !== hoy || o.forzar || !c.datos) {
+      // o.dias: la lectura completa se repite cada N días (por defecto, cada día)
+      var viejo = !c || (o.dias ? (Date.parse(hoy) - Date.parse(c.dia || '2000-01-01')) / 864e5 >= o.dias : c.dia !== hoy);
+      if (viejo || o.forzar || !c.datos) {
         return o.completa.get().then(function (q) {
           var docs = {}, max = 0;
-          q.forEach(function (d) { var x = d.data(); docs[d.id] = x; max = Math.max(max, msDe(x[campo])); });
+          q.forEach(function (d) { var x = d.data(); docs[d.id] = o.reducir ? o.reducir(x) : x; max = Math.max(max, msDe(x[campo])); });
           guardar(docs, max, hoy);
           D.lecturas = (D.lecturas || 0) + q.size;
           return { docs: JSON.parse(JSON.stringify(docs), revivir), leidos: q.size, completa: true };
@@ -825,7 +828,7 @@
       var desde = Math.max(0, c.max - (num ? 600000 : 120000));
       return o.cambios.where(campo, '>', num ? desde : firebase.firestore.Timestamp.fromMillis(desde)).get().then(function (q) {
         var max = c.max;
-        q.forEach(function (d) { var x = d.data(); if (o.vale && !o.vale(x)) delete docs[d.id]; else docs[d.id] = x; max = Math.max(max, msDe(x[campo])); });
+        q.forEach(function (d) { var x = d.data(); if (o.vale && !o.vale(x)) delete docs[d.id]; else docs[d.id] = o.reducir ? o.reducir(x) : x; max = Math.max(max, msDe(x[campo])); });
         if (q.size) guardar(docs, max, c.dia);
         D.lecturas = (D.lecturas || 0) + q.size;
         return { docs: q.size ? JSON.parse(JSON.stringify(docs), revivir) : docs, leidos: q.size, completa: false };
@@ -898,7 +901,7 @@
   function recargarTodo(conAviso, forzar) {
     clasicos(true);
     textoClasicos('Trayendo los datos del portal…');
-    if (CTRL.clientesCONTAX) CTRL.clientesCONTAX.cargar(true);
+    if (CTRL.clientesCONTAX) { CTRL.clientesCONTAX.cargar(true); CTRL.clientesCONTAX.cargarCobertura(); }
     return Promise.all([cargarRepartidores(forzar), cargarSync(), cargarContenido(), cargarControl()]).then(function () {
       escucharFacturas();
       clasicos(false);
@@ -922,6 +925,12 @@
     }
     // Clientes «Activos» del Panel reconocidos como repartidores (js/gestion.js)
     return (CTRL.clientesCONTAX && CTRL.clientesCONTAX.porRepartidor(r)) || null;
+  }
+
+  /* ¿CONTAX emite la factura de esa semana? (js/gestion.js → cobertura: cliente que pagó ese mes y sin desistir) */
+  function coberturaDe(r, semana, mes) {
+    if (CTRL.clientesCONTAX && CTRL.clientesCONTAX.cobertura) return CTRL.clientesCONTAX.cobertura(r || {}, semana, mes);
+    var c = clienteDe(r); return { cli: c, ok: !!c };
   }
 
   /* ══════════ ARRANQUE ══════════ */
@@ -974,6 +983,6 @@
     cargaN: cargaN, cargaCifras: cargaCifras, cargaBarra: cargaBarra, anillo: anillo, anilloBoton: anilloBoton, esqueleto: esqueleto, clasicos: clasicos, textoClasicos: textoClasicos,
     verTabla: verTabla, cajon: cajon, ventana: ventana, confirmar: confirmar, formulario: formulario, activarComunes: activarComunes,
     csv: csv, excel: excel, cargarXLSX: cargarXLSX, desempacar: desempacar, bajarArchivo: bajarArchivo, bitacora: bitacora, puente: puente,
-    titulo: titulo, vacio: vacio, chip: chip, tabla: tabla, grafico: grafico, barraSvg: barraSvg, colores: colores, clienteDe: clienteDe
+    titulo: titulo, vacio: vacio, chip: chip, tabla: tabla, grafico: grafico, barraSvg: barraSvg, colores: colores, clienteDe: clienteDe, coberturaDe: coberturaDe
   };
 })();

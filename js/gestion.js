@@ -129,7 +129,101 @@
     }
     return null;
   }
-  CTRL.clientesCONTAX = { cargar: cargarPanelClientes, porIdYango: porIdYango, porRepartidor: porRepartidor, otrosIds: otrosIds };
+  /* ══════════ COBERTURA: LO QUE EL CLIENTE PAGÓ (igual que el Panel v153) ══════════
+     Un pago cubre las facturas de las semanas cargadas en CONTROL hasta el mes de ese pago (también las atrasadas).
+     Mes cubierto de cada recepción (crm-contax/recepciones, solo Facturación y Declaración) = el mayor entre el mes en que pagó,
+     el mes en que se recepcionó y el período: facturación del mes M → M; declaración del período P → P+1 (se paga al mes siguiente).
+     No cuentan las eliminadas, rechazadas ni las de deudor. Una semana la emite CONTAX si mes cubierto ≥ mes en que se cargó.
+     A los dados de baja (reconocidos por NIT o celular) solo se les emite si pagaron desde oct-2026.
+     Las semanas en que CONTAX «desistió» (Panel → emisionContax.desistida) las debe traer el repartidor. */
+  var MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+  var txtN = function (t) { return String(t == null ? '' : t).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+  var mesBO = function (ms) { return ms && !isNaN(ms) ? new Date(ms - 4 * 3600e3).toISOString().slice(0, 7) : ''; };
+  function periodoRec(r) {   // = recPeriodoKey del Panel
+    if (r.periodoTipo === 'mes' && r.periodoMes && r.periodoAnio) return r.periodoAnio + '-' + String(r.periodoMes).padStart(2, '0');
+    var t = txtN(r.mesRecepcion).replace('SETIEMBRE', 'SEPTIEMBRE'), mi = -1;
+    MESES.forEach(function (m, i) { if (mi < 0 && t.indexOf(m) >= 0) mi = i; });
+    if (mi < 0) return '';
+    var y = (t.match(/20\d{2}/) || [])[0];
+    if (!y) { var yy = t.match(/[./>\-\s](\d{2})\b/); if (yy) y = '20' + yy[1]; }
+    if (!y) {
+      var f = String(r.fechaISO || ''), fy = Number(f.slice(0, 4)), fm = Number(f.slice(5, 7)); if (!fy) return '';
+      var ref = fy * 12 + (fm - 1); y = [fy + 1, fy, fy - 1].filter(function (c) { return c * 12 + mi <= ref + 1; })[0];
+    }
+    return y + '-' + String(mi + 1).padStart(2, '0');
+  }
+  function categoriaRec(r) {   // = recCatDe del Panel
+    if (r.tipo) return r.tipo;
+    var s = txtN((r.servicio || r.servicioNombre || '') + ' ' + (r.detalleServicio || ''));
+    if (/ACTIVACION EN YANGO/.test(s)) return 'declaracion';
+    if (/FACTURAC/.test(s)) return 'facturacion';
+    if (/BALANCE|EEFF|ESTADO FINANC|SERVICIOS CONTABLES/.test(s)) return 'eeff';
+    if (/TRAMITE|MATRICULA|ROE|SEPREC|ACTUALIZ/.test(s)) return 'tramite';
+    if (/DECLARAC|MENSUAL|DDJJ|FORM 110|RC IVA/.test(s)) return 'declaracion';
+    return 'otro';
+  }
+  var mesSig = function (p) { var a = p.split('-').map(Number); return a[1] === 12 ? (a[0] + 1) + '-01' : a[0] + '-' + String(a[1] + 1).padStart(2, '0'); };
+  function mesCubre(r) {
+    if (r.eliminado || r.tipoPago === 'DEUDOR' || r.estadoDeuda === 'con_deuda' || r.estado === 'rechazado' || (r.pasarela && r.pasarela.estado === 'rechazado')) return '';
+    var cat = categoriaRec(r); if (cat !== 'facturacion' && cat !== 'declaracion') return '';
+    var per = periodoRec(r);
+    return [String(r.fechaPago || '').slice(0, 7), mesBO(Date.parse(r.fechaISO || '')), per ? (cat === 'facturacion' ? per : mesSig(per)) : '']
+      .filter(function (m) { return /^\d{4}-\d{2}$/.test(m); }).sort().pop() || '';
+  }
+  var cargandoCob = null;
+  function cargarCobertura(forzar) {
+    if (cargandoCob && !cargandoCob.listo) return cargandoCob;   // ya terminada: se vuelve a leer (solo lo cambiado, salvo forzar)
+    var col = X.dbPn.collection('recepciones');
+    // ~11 mil recepciones: se leen todas cada 3 días (como el Panel) y en la copia solo se guarda el mes cubierto; al abrir, solo las cambiadas (_upd)
+    var rec = X.leerConCopia('recepciones', { completa: col, cambios: col, campo: '_upd', dias: 3, forzar: forzar, dueno: S.panelUsuario && S.panelUsuario.uid,
+      reducir: function (r) { var m = mesCubre(r); return m ? { m: m, n: digitos(r.nit), c: String(r.clienteId || '').trim(), _upd: r._upd || 0 } : { _upd: r._upd || 0 }; } }).then(function (res) {
+      var max = {};
+      Object.keys(res.docs).forEach(function (id) {
+        var x = res.docs[id]; if (!x.m) return;
+        [x.n, x.c ? 'id:' + x.c : ''].forEach(function (k) { if (k && (!max[k] || max[k] < x.m)) max[k] = x.m; });
+      });
+      D.cobertura = { max: max, leido: new Date() };
+    }, function (e) { console.warn('Cobertura (recepciones del Panel):', e); D.cobertura = { sin: true }; });
+    // Semanas en que CONTAX desistió (Panel → «Desistir»). Las reglas del Portal solo dejan leerlas al administrador.
+    var des = X.dbP.collection('emisionContax').where('desistida', '==', true).get().then(function (q) {
+      var m = {}; q.forEach(function (d) { var x = d.data(); m[String(x.id) + '|' + x.semana] = x; }); D.desistidas = m;
+    }, function () { D.desistidas = null; });
+    var p = cargandoCob = Promise.all([rec, des]).then(function () { p.listo = true; if (/^(facturas|pagos|tablero)$/.test(S.pagina) && !document.querySelector('.velo')) X.refrescar(); });
+    return cargandoCob;
+  }
+  // Clientes dados de baja (todos los que no son «Activos») por NIT o celular, para seguir emitiendo lo que ya pagaron
+  var INA = { clave: '', nit: {}, cel: {} };
+  function inactivoDe(r) {
+    var P = D.panelClientes; if (!P || !P.lista) return null;
+    var clave = P.leido ? P.leido.getTime() : 0;
+    if (INA.clave !== clave) {
+      INA.clave = clave; INA.nit = {}; INA.cel = {};
+      P.lista.forEach(function (x) {
+        if (/^(ACTIVO|SUSCRIPCION (DE )?FACTURACION)$/.test(X.normal(pv(x, 'Estado Usuario')))) return;
+        var c = { x: x, nombre: pv(x, 'NOMBRE') || pv(x, 'Nombre o Razón Social'), codigo: pv(x, 'Codigo de ID'), nit: pv(x, 'NIT'), celular: pv(x, 'Celular'), inactivo: true };
+        var n = digitos(c.nit), t = digitos(c.celular, 8); if (n) INA.nit[n] = c; if (t.length === 8) INA.cel[t] = c;
+      });
+    }
+    var y = ((D.bdyango && D.bdyango.lista) || []).filter(function (b) { return String(b.id) === String(r.id); })[0] || {};
+    var n = digitos(y.nit || r.nit), cels = [digitos(r.celular, 8), digitos(y.telefono, 8)];
+    return (n && INA.nit[n]) || INA.cel[cels[0]] || INA.cel[cels[1]] || null;
+  }
+  /* ¿CONTAX emite la factura de esta semana? r = repartidor, semana = texto de la semana, mes = AAAA-MM en que se cargó ('' = sin dato).
+     → { cli, ok (la emite CONTAX), cubre (mes cubierto), sinPago (cliente que no pagó ese mes), desistida } */
+  function cobertura(r, semana, mes) {
+    var cli = X.clienteDe(r), activo = !!cli;
+    if (!cli) cli = inactivoDe(r || {});
+    if (!cli) return { cli: null, ok: false };
+    var des = (D.desistidas && D.desistidas[String(r.id) + '|' + semana]) || null;
+    var C = D.cobertura, cubre = '', paga = true;
+    if (cli.x && C && !C.sin) {   // los de la lista propia de CONTROL (sin ficha del Panel) siempre se emiten
+      var a = C.max[digitos(cli.nit)] || '', b = cli.codigo ? C.max['id:' + cli.codigo] || '' : '';
+      cubre = a > b ? a : b;
+      paga = !!cubre && cubre >= (mes || '0000-00') && (activo || cubre >= '2026-10');
+    } else if (!activo) paga = !!(C && C.sin);   // sin saber lo pagado, a los dados de baja no se les emite
+    return { cli: cli, activo: activo, ok: paga && !des, cubre: cubre, sinPago: !paga, desistida: des };
+  }
+  CTRL.clientesCONTAX = { cargar: cargarPanelClientes, porIdYango: porIdYango, porRepartidor: porRepartidor, otrosIds: otrosIds, cargarCobertura: cargarCobertura, cobertura: cobertura, mesBO: mesBO };
   function filtrarClientes(l) {
     var b = X.normal(CL.buscar);
     return l.filter(function (c) {
