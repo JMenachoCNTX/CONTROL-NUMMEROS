@@ -810,7 +810,7 @@
     t: 'Historial de pagos', i: 'historial', orden: 4, sec: 'Operación',
     render: function () {
       var propio = D.hist && D.hist.length;
-      var cab = X.titulo('Historial de pagos', (propio ? 'Pagos ya realizados, guardados en CONTROL (migrados de HistPagosMTG y confirmados aquí).' : 'Pagos ya realizados (copia de la hoja HistPagosMTG). Usa Pagos → «Migrar desde Sheets» para guardarlos en CONTROL.'), '<button class="btn sec" id="btnExpHist">' + ic('descargar') + 'Excel completo</button>');
+      var cab = X.titulo('Historial de pagos', (propio ? 'Pagos ya realizados, guardados en CONTROL (migrados de HistPagosMTG y confirmados aquí).' : 'Pagos ya realizados (copia de la hoja HistPagosMTG). Usa Pagos → «Migrar desde Sheets» para guardarlos en CONTROL.'), (X.semanas && X.semanas.puedePagar() && D.hist && D.hist.length ? '<button class="btn sec" id="btnAuditoria">' + ic('banco') + 'Revisar con extracto de auditoría</button>' : '') + '<button class="btn sec" id="btnExpHist">' + ic('descargar') + 'Excel completo</button>');
       if (!S.portalUsuario) return cab + '<div class="card">' + sinPortal() + '</div>';
       if (!D.repartidores) return cab + X.esqueleto(3);
       var l = pagosPorFecha(), total = X.redondear(l.reduce(function (s, x) { return s + x.total; }, 0)), nPagos = l.reduce(function (s, x) { return s + x.filas.length; }, 0);
@@ -902,6 +902,7 @@
       var bt = el.querySelector('#btnExpTodo'); if (bt) bt.addEventListener('click', function () {
         X.excel([{ nombre: 'HistPagos', filas: [enc].concat((H.lista || []).map(fila)) }], 'Historial-pagos-completo-' + X.hoyISO());
       });
+      var bau = el.querySelector('#btnAuditoria'); if (bau) bau.addEventListener('click', function () { X.auditoria.abrir(); });
       var be = el.querySelector('#btnExpHist');
       if (be) be.addEventListener('click', function () {
         var filas = [enc]; l.forEach(function (x) { filasFecha(x, true).forEach(function (h) { filas.push(fila(h)); }); });

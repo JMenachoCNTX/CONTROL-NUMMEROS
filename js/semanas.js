@@ -1244,22 +1244,26 @@
           var nueva = v.querySelector('#fpFecha').value, quien = S.usuario.email;
           if (!nueva || nueva === h.fecha) { X.aviso('Elige una fecha distinta.'); return; }
           ok.disabled = true; ok.innerHTML = X.anilloBoton() + 'Cambiando';
-          var destino = colH().doc(nueva + '_c');
-          Promise.all([leerPago(h), destino.get()]).then(function (res) {
-            var r = res[0], d = res[1], ant = [];
-            try { ant = d.exists ? JSON.parse(d.data().filas || '[]') : []; } catch (e) { throw new Error('No se pudo leer el historial de la nueva fecha.'); }
-            var todas = ant.concat([r.fila]);
-            var ops = [opParte(r), { ref: destino, merge: true, datos: { fecha: nueva, parte: 'c', origen: 'control', cantidad: todas.length, total: totalFilas(todas), filas: JSON.stringify(todas), actualizado: X.servidor(), quien: quien } }];
-            if (r.semana.exists && r.semana.data().estado === 'pagado') ops.push({ tipo: 'update', ref: r.semana.ref, datos: { fechaPago: nueva, actualizado: X.servidor(), quien: quien } });
-            if (r.rider) { r.rider.filas[r.rider.i][3] = nueva; ops.push(opRider(r)); }
-            return escribir(ops);
-          }).then(function () {
+          moverPago(h, nueva).then(function () {
             return X.bitacora('Cambió fecha de un pago', resumenPago(h) + ' · ' + X.fecha(h.fecha) + ' → ' + X.fecha(nueva));
           }).then(function () {
             cerrar(); X.aviso('El pago pasó al ' + X.fecha(nueva) + '.'); cargarHistorial(); X.recargarTodo();
           }, function (e) { console.error(e); ok.disabled = false; ok.innerHTML = ic('check') + 'Cambiar fecha'; X.aviso(e.message || 'No se pudo guardar. No cambió nada.'); });
         });
       });
+  }
+  /* Mueve un pago del historial a otra fecha (historial, semana y portal del repartidor) en un solo lote */
+  function moverPago(h, nueva) {
+    var quien = S.usuario.email, destino = colH().doc(nueva + '_c');
+    return Promise.all([leerPago(h), destino.get()]).then(function (res) {
+      var r = res[0], d = res[1], ant = [];
+      try { ant = d.exists ? JSON.parse(d.data().filas || '[]') : []; } catch (e) { throw new Error('No se pudo leer el historial de la nueva fecha.'); }
+      var todas = ant.concat([r.fila]);
+      var ops = [opParte(r), { ref: destino, merge: true, datos: { fecha: nueva, parte: 'c', origen: 'control', cantidad: todas.length, total: totalFilas(todas), filas: JSON.stringify(todas), actualizado: X.servidor(), quien: quien } }];
+      if (r.semana.exists && r.semana.data().estado === 'pagado') ops.push({ tipo: 'update', ref: r.semana.ref, datos: { fechaPago: nueva, actualizado: X.servidor(), quien: quien } });
+      if (r.rider) { r.rider.filas[r.rider.i][3] = nueva; ops.push(opRider(r)); }
+      return escribir(ops);
+    });
   }
   /* Un pendiente que ya se pagó por fuera de la planilla: pasa a «pagado» y entra al historial, en un solo lote */
   function marcarPagado(doc, f, verificada) {
@@ -1522,6 +1526,31 @@
         });
       });
   }
+  /* Pasa «Enviado a pagar» → «Pagado». fechaDe(doc) da la fecha de cada pago (una parte del historial por fecha).
+     motivo: texto para la bitácora (por ejemplo «extracto de auditoría»). Devuelve cuántos cambió. */
+  function pagarEnviados(docs, fechaDe, avisar, motivo) {
+    var porFecha = {}, n = 0, tot = 0;
+    return leerEnviados(docs).then(function (snaps) {
+      var ops = [], nro = nroHist();
+      snaps.forEach(function (d) {
+        var x = d.data(), f = fechaDe(d.id); if (!f) return;
+        ops.push({ tipo: 'update', ref: d.ref, datos: { estado: 'pagado', fechaPago: f, rebote: null, fueraDePlanilla: null, pagoManual: true, actualizado: X.servidor(), quien: S.usuario.email } });
+        var fila = [String(x.semana || ''), x.rango || '', String(x.id), x.nombre || '', X.redondear(Number(x.importe) || 0), x.ciudad || '', '', '', '', '', '', '', ''];
+        if (ponerFactura(fila, facturaDelPago(x.uid || X.idSeguro(x.id), String(x.semana || '')), nro + 1)) nro++; else fila[6] = x.factura || '';
+        var g = porFecha[f] = porFecha[f] || { filas: [], uids: {}, t: 0 };
+        g.filas.push(fila); g.uids[x.uid || X.idSeguro(x.id)] = 1; g.t += fila[4]; tot += fila[4];
+      });
+      n = ops.length;
+      return escribir(ops).then(function () {
+        return Object.keys(porFecha).reduce(function (p, f) { return p.then(function () { return agregarAlHistorial(f, porFecha[f].filas); }); }, Promise.resolve());
+      });
+    }).then(function () {
+      var fechas = Object.keys(porFecha).sort();
+      return Promise.all([X.bitacora('Enviado a pagar → pagado', entero(n) + ' pagos · ' + bs(tot) + ' · ' + fechas.map(X.fecha).join(', ') + (motivo ? ' · ' + motivo : ''))].concat(avisar ? fechas.map(function (f) {
+        return encolarNotif('Recibiste tu pago', 'Miltagor realizó tu pago del ' + X.fecha(f) + '. Revisa el detalle en tu historial.', Object.keys(porFecha[f].uids), 'historial');
+      }) : []));
+    }).then(function () { return n; });
+  }
   function enviadosPagados(docs, alTerminar) {
     if (!puedePagar()) { X.aviso('Tu usuario no puede cambiar pagos (es de solo lectura).'); return; }
     var l = enviados().filter(function (s) { return docs.indexOf(s._id) >= 0; });
@@ -1538,24 +1567,7 @@
           var f = v.querySelector('#epFecha').value, avisar = v.querySelector('#epAvisar').checked;
           if (!f) { X.aviso('Elige la fecha del pago.'); return; }
           ok.disabled = true; ok.innerHTML = X.anilloBoton() + 'Guardando';
-          var uids = {}, n = 0;
-          leerEnviados(l.map(function (s) { return s._id; })).then(function (snaps) {
-            var ops = [], hist = [], nro = nroHist();
-            snaps.forEach(function (d) {
-              var x = d.data();
-              ops.push({ tipo: 'update', ref: d.ref, datos: { estado: 'pagado', fechaPago: f, rebote: null, fueraDePlanilla: null, pagoManual: true, actualizado: X.servidor(), quien: S.usuario.email } });
-              var fila = [String(x.semana || ''), x.rango || '', String(x.id), x.nombre || '', X.redondear(Number(x.importe) || 0), x.ciudad || '', '', '', '', '', '', '', ''];
-              if (ponerFactura(fila, facturaDelPago(x.uid || X.idSeguro(x.id), String(x.semana || '')), nro + 1)) nro++; else fila[6] = x.factura || '';
-              hist.push(fila); uids[x.uid || X.idSeguro(x.id)] = 1;
-            });
-            n = ops.length;
-            return escribir(ops).then(function () { return agregarAlHistorial(f, hist); });
-          }).then(function () {
-            return Promise.all([
-              X.bitacora('Enviado a pagar → pagado', entero(n) + ' pagos · ' + bs(tot) + ' · ' + X.fecha(f)),
-              avisar ? encolarNotif('Recibiste tu pago', 'Miltagor realizó tu pago del ' + X.fecha(f) + '. Revisa el detalle en tu historial.', Object.keys(uids), 'historial') : null
-            ]);
-          }).then(function () {
+          pagarEnviados(l.map(function (s) { return s._id; }), function () { return f; }, avisar, '').then(function (n) {
             cerrar(); X.aviso(entero(n) + ' pagos quedaron como pagados.'); if (alTerminar) alTerminar(); cargarHistorial(); X.recargarTodo();
           }, function (e) { console.error(e); ok.disabled = false; ok.innerHTML = ic('check') + 'Reintentar'; X.aviso('No se pudo guardar. Reintenta: lo ya marcado no se repite.'); });
         });
@@ -1567,7 +1579,7 @@
     nombresFaltantes: nombresFaltantes,
     modoControl: modoControl, cargar: cargar, aplicar: aplicar, cargarHistorial: cargarHistorial, aplicarHistorial: aplicarHistorial, agregarAlHistorial: agregarAlHistorial, importar: importar, verImportaciones: verImportaciones, verPorSemana: verPorSemana, verReporteSemanas: verReporteSemanas, datosReporte: datosReporteSemanas, sumarReporte: sumarReporte, migrar: migrar,
     marcarEnPlanilla: marcarEnPlanilla, cambiarFecha: cambiarFecha, puedeCorregir: puedeCorregir, puedePagar: puedePagar, cambiarFactura: cambiarFactura, accionesPago: accionesPago, botonPagado: botonPagado, marcarFuera: marcarFuera, confirmarPago: confirmarPago, anularPlanilla: anularPlanilla, porConfirmar: porConfirmar, reporte: reporte,
-    enviados: enviados, enviadosAPendiente: enviadosAPendiente, enviadosPagados: enviadosPagados, verificarPendientes: verificarPendientes,
+    enviados: enviados, enviadosAPendiente: enviadosAPendiente, enviadosPagados: enviadosPagados, pagarEnviados: pagarEnviados, moverPago: moverPago, verificarPendientes: verificarPendientes,
     // piezas que usa js/banco.js
     leerLibro: leerLibro, escribir: escribir, encolarNotif: encolarNotif, CIUDADES: CIUDADES, fechaISO: fechaISO,
     // lógica pura (para pruebas)
