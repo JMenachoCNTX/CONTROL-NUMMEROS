@@ -931,7 +931,6 @@
 
   /* Excluido de pagos (no sale por pagar, ni en la planilla, ni en la lista de facturación); los reportes lo siguen contando */
   function excluido(id) { return !!(D.excluidos && D.excluidos[String(id || '')]); }
-  CTRL.excluido = excluido;
   /* ¿CONTAX emite la factura de esa semana? (js/gestion.js → cobertura: cliente que pagó ese mes y sin desistir) */
   function coberturaDe(r, semana, mes) {
     if (CTRL.clientesCONTAX && CTRL.clientesCONTAX.cobertura) return CTRL.clientesCONTAX.cobertura(r || {}, semana, mes);
@@ -988,6 +987,6 @@
     cargaN: cargaN, cargaCifras: cargaCifras, cargaBarra: cargaBarra, anillo: anillo, anilloBoton: anilloBoton, esqueleto: esqueleto, clasicos: clasicos, textoClasicos: textoClasicos,
     verTabla: verTabla, cajon: cajon, ventana: ventana, confirmar: confirmar, formulario: formulario, activarComunes: activarComunes,
     csv: csv, excel: excel, cargarXLSX: cargarXLSX, desempacar: desempacar, bajarArchivo: bajarArchivo, bitacora: bitacora, puente: puente,
-    titulo: titulo, vacio: vacio, chip: chip, tabla: tabla, grafico: grafico, barraSvg: barraSvg, colores: colores, clienteDe: clienteDe, coberturaDe: coberturaDe
+    titulo: titulo, vacio: vacio, chip: chip, tabla: tabla, grafico: grafico, barraSvg: barraSvg, colores: colores, clienteDe: clienteDe, coberturaDe: coberturaDe, excluido: excluido
   };
 })();
