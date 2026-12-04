@@ -106,7 +106,9 @@
       var cob = X.coberturaDe(r || { id: id, nombre: nombre }, semana, (extra && extra.mesCarga) || ''), cli = cob.ok || f ? cob.cli : null;
       var e = !f ? (cli ? 'porEmitir' : 'falta') : f.origen === 'contax' ? 'contax' : f.estado === 'aprobada' ? 'aprobada' : f.estado === 'recibida' ? 'subida' : 'observada';
       filas.push(Object.assign({ r: r, id: String(id), nombre: nombre || (r && r.nombre) || '', celular: (r && r.celular) || '', semana: semana, importe: Number(importe) || 0,
-        tipo: tipo, cliente: cli, contador: cli ? 'CONTAX' : 'OTRO', f: f, estado: e, tiene: e === 'aprobada' || e === 'contax' || e === 'subida',
+        // v2.4.91: «Contador» = ¿es cliente? (activo, o dado de baja que pagó ese mes). Si es cliente activo sin pago de ese mes o CONTAX desistió,
+        // igual dice CONTAX (con la nota), pero CONTAX no la emite: la trae el repartidor (estado «falta»).
+        tipo: tipo, cliente: cli, contador: cli || cob.activo ? 'CONTAX' : 'OTRO', f: f, estado: e, tiene: e === 'aprobada' || e === 'contax' || e === 'subida',
         sinPago: !cli && cob.cli && cob.sinPago, desistida: !cli && cob.desistida, cubre: cob.cubre }, extra || {}));
     };
     if (D.repartidores) D.repartidores.forEach(function (r) {
@@ -158,7 +160,7 @@
         { t: 'ID', html: function (x) { return '<span class="num">' + esc(x.id) + '</span>'; } },
         { t: 'Nombre', html: function (x) { return '<b>' + esc(x.nombre) + '</b>' + (x.tipo === 'retenido' ? '<span class="sub">' + X.chip('neutro', 'Pagado sin factura ' + X.fecha(x.fechaPago)) + '</span>' : x.tipo === 'enviado' ? '<span class="sub">' + X.chip('pend', 'Enviado a pagar') + '</span>' : x.tipo === 'hoja' ? '<span class="sub">' + X.chip('neutro', /G?2025$/.test(String(x.semana)) ? 'Gestión 2025 · pago no cargado en CONTROL' : 'Sistema anterior · sin pago registrado') + '</span>' : ''); } },
         { t: 'Importe', clase: 'monto', html: function (x) { return '<b>' + bs(x.importe) + '</b>'; } },
-        { t: 'Contador', html: function (x) { return x.cliente ? X.chip('contax', 'CONTAX') : x.desistida ? '<span class="muted">Otro</span><span class="sub" title="' + esc(x.desistida.motivo || '') + '">' + X.chip('mal', 'CONTAX desistió') + '</span>' : x.sinPago ? '<span class="muted">Otro</span><span class="sub" title="Es cliente de CONTAX, pero no pagó el mes en que se cargó esta semana' + (x.cubre ? ' (pagó hasta ' + esc(x.cubre) + ')' : '') + '. La factura la trae el repartidor.">' + X.chip('pend', 'Cliente sin pago de ese mes') + '</span>' : '<span class="muted">Otro</span>'; } },
+        { t: 'Contador', html: function (x) { var cab = x.contador === 'CONTAX' ? X.chip('contax', 'CONTAX') : '<span class="muted">Otro</span>'; return x.cliente ? cab : x.desistida ? cab + '<span class="sub" title="' + esc(x.desistida.motivo || '') + '">' + X.chip('mal', 'CONTAX desistió') + '</span>' : x.sinPago && x.contador !== 'CONTAX' ? cab + '<span class="sub" title="Fue cliente de CONTAX, pero su ficha del Panel no está activa y no pagó ese mes. La factura la trae el repartidor.">' + X.chip('neutro', 'Dado de baja en CONTAX') + '</span>' : x.sinPago ? cab + '<span class="sub" title="Es cliente de CONTAX, pero no pagó el mes en que se cargó esta semana' + (x.cubre ? ' (pagó hasta ' + esc(x.cubre) + ')' : '') + '. CONTAX no la emite hasta que pague: la trae el repartidor.">' + X.chip('pend', 'Sin pago de ese mes') + '</span>' : cab; } },
         { t: 'Semana', html: function (x) { return esc(X.semanaCorta(x.semana)); } },
         { t: '¿Emitida?', html: function (x) { var e = ESTADO_LF[x.estado]; return X.chip(e[0], e[1]); } },
         { t: 'Emisor', html: function (x) { return x.f ? esc(x.f.razonEmisor || x.f.nombre || '') : '<span class="muted">❌</span>'; } },
@@ -185,7 +187,7 @@
     if (be) be.addEventListener('click', function () {
       X.excel([{ nombre: 'Lista de facturación', filas: [['Celular', 'ID', 'Nombre', 'Importe total', 'Contador', 'Semana', 'Rango', 'Tipo', '¿Emitida?', 'Emisor', 'N.º factura', 'Fecha', 'NIT', 'Autorización', 'Estado']].concat(f.map(function (x) {
         var k = x.f || {};
-        return [X.telVisible(x.celular), x.id, x.nombre, x.importe, x.contador, x.semana, x.rango || '', x.tipo === 'retenido' ? 'Pagado sin factura' : x.tipo === 'enviado' ? 'Enviado a pagar' : x.tipo === 'hoja' ? (/G?2025$/.test(String(x.semana)) ? 'Gestión 2025 (pago no cargado en CONTROL)' : 'Sistema anterior (sin pago registrado)') : 'Pendiente de pago', ESTADO_LF[x.estado][1],
+        return [X.telVisible(x.celular), x.id, x.nombre, x.importe, x.contador + (x.sinPago ? (x.contador === 'CONTAX' ? ' · sin pago de ese mes' : ' · dado de baja en CONTAX') : x.desistida ? ' · CONTAX desistió' : ''), x.semana, x.rango || '', x.tipo === 'retenido' ? 'Pagado sin factura' : x.tipo === 'enviado' ? 'Enviado a pagar' : x.tipo === 'hoja' ? (/G?2025$/.test(String(x.semana)) ? 'Gestión 2025 (pago no cargado en CONTROL)' : 'Sistema anterior (sin pago registrado)') : 'Pendiente de pago', ESTADO_LF[x.estado][1],
           k.razonEmisor || '', k.numero || '', k.fechaEmision || '', k.nitEmisor || '', k.autorizacion || '', x.f ? (x.f.origen === 'contax' ? 'Emitida por CONTAX' : (ESTADOS[x.f.estado] || [0, x.f.estado])[1]) : ''];
       })) }], 'Lista-facturacion-' + X.hoyISO());
     });
