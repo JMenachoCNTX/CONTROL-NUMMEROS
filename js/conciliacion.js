@@ -353,6 +353,29 @@
     }, function (e) { console.error(e); X.clasicos(false); X.aviso('No se pudo guardar. Revisa tus permisos.'); });
   }
 
+  /* ── «Aceptar igual» (2.4.90, solo admin): emitida antes del martes después del cierre, pero el importe y el NIT
+     coinciden con el pago (el cruce solo llega a «fechaAntes» después de comprobar eso). Queda verificada con
+     verificacion.excepcionFecha (quién, cuándo y por qué). Caso real: Efrain Cruz Flores, SEM48, emitida el lunes 30/11. ── */
+  function facturaDeFila(x) {
+    var a = claveAut(x.aut);
+    return (D.facturas || []).filter(function (f) { return f.estado !== 'anulada' && (f._id === x.fid || (a && claveAut(f.autorizacion) === a)); })[0] || null;
+  }
+  function puedeAceptar(x) {
+    if (x.r !== 'fechaAntes' || !x.id || !X.esAdmin() || esDeContax(x)) return false;
+    var f = facturaDeFila(x); return !(f && f.verificacion);
+  }
+  function opsAceptar(c, x) {
+    var col = X.dbP.collection('facturas'), f = facturaDeFila(x), quien = S.usuario.email, min = desdeCuando(x.semana);
+    var v = { cuando: X.servidor(), quien: quien, archivo: c.archivo || '', periodo: periodoDe(c), como: x.como || '', nit: x.nit, autorizacion: x.aut, conciliacion: c._id || '',
+      excepcionFecha: { motivo: 'Emitida el ' + X.fecha(x.fecha) + (min ? ' (se podía desde el ' + X.fecha(min) + ')' : '') + '. Está en el Excel de Impuestos con el mismo importe del pago: aceptada a mano.', quien: quien, cuando: new Date().toISOString() } };
+    if (!f) return [{ tipo: 'set', ref: col.doc(), datos: nuevaFactura(x, 'aprobada', { verificacion: v }) }];
+    var d = { verificacion: v, estado: 'aprobada', revisadoPor: quien, revisado: X.servidor(), motivo: '', caso: '' };
+    if (x.aut && claveAut(f.autorizacion) !== claveAut(x.aut)) d.autorizacion = x.aut;
+    if (!limpiaNum(f.numero)) d.numero = x.num;
+    if (!limpiaNum(f.nitEmisor)) d.nitEmisor = x.nit;
+    if ((f.semanas || []).length !== 1 || f.semanas[0] !== x.semana) d.semanas = [x.semana];
+    return [{ tipo: 'update', ref: col.doc(f._id), datos: d }];
+  }
   function CTRL_abrir(id) { if ((D.facturas || []).some(function (f) { return f._id === id; })) X.abrirFactura(id); else X.aviso('Esa factura ya no está en la lista.'); }
 
   /* ── Pantalla del resultado (la misma para un cruce nuevo y para uno guardado) ── */
@@ -401,7 +424,10 @@
     { g: 'r', k: 'r', t: 'Resultado', v: function (x) { return (RES[x.r] || [0, x.r])[1]; }, html: function (x) { var e = RES[x.r] || ['neutro', x.r]; return X.chip(e[0], e[1]); } },
     { g: 'r', k: 'det', t: 'Detalle', v: textoDetalle, html: function (x) { return esc(textoDetalle(x)) || vacia; } },
     { g: 'r', k: 'hab', t: 'Habilitar', v: function () { return ''; }, html: function (x) { return x.id ? X.botonHabilitar(x.id) : ''; } },
-    { g: 'r', k: 'acc', t: 'Observar', v: function (x) { return x._obs ? 1 : 0; }, html: function (x) { return x._obs >= 0 ? '<button class="btn sec chico" data-obs1="' + x._obs + '">Observar</button>' : x.observada ? '<span class="muted">Hecho</span>' : ''; } }
+    { g: 'r', k: 'acc', t: 'Acción', v: function (x) { return x._obs ? 1 : 0; }, html: function (x) {
+      var acep = x.aceptada ? '<span class="muted">Aceptada</span>' : puedeAceptar(x) ? '<button class="btn chico" data-acep="' + x._i + '" title="Está en el Excel de Impuestos con el mismo importe: verificarla aunque se emitió antes">' + ic('check') + 'Aceptar igual</button>' : '';
+      var obs = x._obs >= 0 ? '<button class="btn sec chico" data-obs1="' + x._obs + '">Observar</button>' : x.observada ? '<span class="muted">Hecho</span>' : '';
+      return acep && obs ? '<div class="fila-acc">' + acep + obs + '</div>' : acep || obs; } }
   ];
   function tablaHTML(l, E) {
     var n = function (g) { return COLS.filter(function (c) { return c.g === g; }).length; };
@@ -425,6 +451,7 @@
   function pintar(cu, c, cerrar, vivo) {
     var E = { g: c.resumen.noCuadran ? 'mal' : '', pag: 0, buscar: '', res: '', sem: '', cont: '', carga: '', orden: 'nombre', dir: 1 }, r = c.resumen, zona = document.createElement('div');
     if (cu.parentNode) cu.parentNode.classList.add('completa');
+    c.filas.forEach(function (x, i) { x._i = i; });
     var verif = vivo ? opsVerificar(c) : [], obs = vivo ? opsObservar(c) : [];
     var dups = dupsPanel(c);
     var aprobadasMal = c.filas.filter(function (x) { return x.fest === 'aprobada' && ['importe', 'suma', 'nitDistinto', 'fechaAntes', 'anulada', 'noEsta'].indexOf(x.r) >= 0; }).length;
@@ -478,6 +505,7 @@
       zona.querySelectorAll('[data-pag]').forEach(function (b) { b.addEventListener('click', function () { E.pag = Number(b.getAttribute('data-pag')); tabla(); }); });
       zona.querySelectorAll('[data-ord]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-ord'); if (E.orden === k) E.dir = -E.dir; else { E.orden = k; E.dir = 1; } E.pag = 0; tabla(); }); });
       zona.querySelectorAll('[data-abrir]').forEach(function (t) { t.addEventListener('click', function () { CTRL_abrir(t.getAttribute('data-abrir')); }); });
+      zona.querySelectorAll('[data-acep]').forEach(function (b) { b.addEventListener('click', function (e) { e.stopPropagation(); aceptar(c.filas[Number(b.getAttribute('data-acep'))]); }); });
       zona.querySelectorAll('[data-obs1]').forEach(function (b) { b.addEventListener('click', function (e) { e.stopPropagation(); var o = c.filas[Number(b.getAttribute('data-obs1'))]; observar(opsObservar(c, [o]), 'Observar la factura N.º ' + (o.num || o.fnum || 's/n')); }); });
       var bt = zona.querySelector('#cnObsTab'); if (bt) bt.addEventListener('click', function () { var l2 = opsPestana(); observar(l2, 'Observar ' + l2.length + ' de esta pestaña'); });
     }
@@ -492,6 +520,16 @@
       if (!vivo || !X.puedeEditar()) return;
       c.filas.forEach(function (x) { x._obs = -1; });
       opsObservar(c).forEach(function (o) { o.fila._obs = c.filas.indexOf(o.fila); });
+    }
+    function aceptar(x) {
+      if (!x || !puedeAceptar(x)) { X.aviso('Esa factura ya está verificada o no se puede aceptar.'); return; }
+      var min = desdeCuando(x.semana);
+      X.confirmar('Aceptar la factura N.º ' + esc(x.num || 's/n'), '<b>' + esc(x.nombre || x.nom || '') + '</b> · ' + esc(X.semanaCorta(x.semana)) + ' · ' + bs(x.imp) +
+        '<br>Se emitió el <b>' + esc(X.fecha(x.fecha)) + '</b>' + (min ? ', antes del ' + esc(X.fecha(min)) : '') + ', pero está en el Excel de Impuestos con el mismo importe del pago. Queda <b>verificada</b> (con la nota de que se aceptó a mano) y su pago puede entrar a la planilla.', function () {
+        aplicar(c, opsAceptar(c, x), 'aceptadas', 'Aceptó factura emitida antes de tiempo: ' + (x.nombre || x.nom || '') + ' · ID ' + x.id + ' · ' + x.semana + ' · N.º ' + (x.num || 's/n') + ' · ' + bs(x.imp) + ' · emitida ' + X.fecha(x.fecha), function () {
+          x.aceptada = true; x.observada = false; marcar(); tabla();
+        });
+      }, 'Aceptar igual');
     }
     function observar(ops, titulo) {
       if (!ops.length) return;
