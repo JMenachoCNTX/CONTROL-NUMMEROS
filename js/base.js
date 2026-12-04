@@ -891,6 +891,8 @@
       // En vivo (2.4.71): una excepción que crea o edita otra persona se aplica al instante (antes solo al abrir CONTROL)
       escucharControl('excepciones', function (l) { D.excepciones = l; }, function () { D.excepciones = D.excepciones || []; }),
       escucharControl('clientes', function (l) { D.clientes = l; }, function () { D.clientes = D.clientes || []; }),
+      // 2.4.92: repartidores excluidos de pagos (ej. cuentas de prueba): config/excluidos.ids = { idYango: {nombre, motivo, quien, cuando} }
+      escucharControl('config', function (l) { var x = l.filter(function (d) { return d._id === 'excluidos'; })[0]; D.excluidos = (x && x.ids) || {}; }, function () { D.excluidos = D.excluidos || {}; }),
       // Cuándo se generó cada planilla del banco: decide si una factura llegó «después del corte» (operacion.js → facturaTarde)
       dbC.collection('pagos').orderBy('creado', 'desc').limit(80).get().then(function (q) { D.planillasCreadas = []; q.forEach(function (d) { var x = d.data(), t = aFecha(x.creado); if (x.estado !== 'anulada' && t) D.planillasCreadas.push(t.getTime()); }); }, function (e) { console.warn(e); D.planillasCreadas = null; }),
       dbC.collection('notas').get().then(function (q) { D.notas = {}; q.forEach(function (d) { D.notas[d.id] = d.data(); }); }, function () { D.notas = {}; }),
@@ -927,6 +929,9 @@
     return (CTRL.clientesCONTAX && CTRL.clientesCONTAX.porRepartidor(r)) || null;
   }
 
+  /* Excluido de pagos (no sale por pagar, ni en la planilla, ni en la lista de facturación); los reportes lo siguen contando */
+  function excluido(id) { return !!(D.excluidos && D.excluidos[String(id || '')]); }
+  CTRL.excluido = excluido;
   /* ¿CONTAX emite la factura de esa semana? (js/gestion.js → cobertura: cliente que pagó ese mes y sin desistir) */
   function coberturaDe(r, semana, mes) {
     if (CTRL.clientesCONTAX && CTRL.clientesCONTAX.cobertura) return CTRL.clientesCONTAX.cobertura(r || {}, semana, mes);

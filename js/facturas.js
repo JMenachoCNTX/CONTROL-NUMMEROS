@@ -112,6 +112,7 @@
         sinPago: !cli && cob.cli && cob.sinPago, desistida: !cli && cob.desistida, cubre: cob.cubre }, extra || {}));
     };
     if (D.repartidores) D.repartidores.forEach(function (r) {
+      if (X.excluido && X.excluido(r.id)) return;   // 2.4.92: excluidos de pagos (cuentas de prueba)
       (r.pendientes || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'pendiente', { rango: p.rango, mesCarga: mesDe(p.creado) }); });
       // Enviados a pagar (en una planilla del banco sin confirmar): también necesitan su factura, por ejemplo los habilitados por excepción
       (r.enPlanilla || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) agregar(r, r.id, r.nombre, p.semana, p.importe, 'enviado', { rango: p.rango, mesCarga: mesDe(p.creado) }); });

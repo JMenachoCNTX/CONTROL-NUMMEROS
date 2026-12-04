@@ -20,6 +20,8 @@
     return w ? 'Sem ' + w + (a && Number(a) !== new Date().getFullYear() ? ' · ' + a : '') : String(s || '—');
   }
   function lista() { return D.repartidores ? Array.from(D.repartidores.values()).filter(function (r) { return !r.prueba; }) : []; }
+  // Los que se pueden pagar: sin los excluidos de pagos (2.4.92, config/excluidos)
+  function porPagar() { return lista().filter(function (r) { return !X.excluido(r.id); }); }
 
   /* Facturas vigentes de un repartidor por semana (la más reciente manda) */
   function facturasPorSemana(uid) {
@@ -231,7 +233,7 @@
         '<div class="insignia"><i><img src="marca/logos/nummeros-isotipo-blanco.svg" alt=""></i>Los tres clásicos<span>y el Contador Virtual de CONTAX</span></div></section>';
       if (!S.portalUsuario) return portada + '<div class="card">' + sinPortal() + '</div>';
       if (!D.repartidores) return portada + X.esqueleto(6);
-      var l = lista(), ev = l.map(evaluar);
+      var l = porPagar(), ev = l.map(evaluar);
       var conPend = ev.filter(function (e) { return e.semanas.length; });
       var totPend = X.redondear(conPend.reduce(function (s, e) { return s + e.total; }, 0));
       var listos = ev.filter(function (e) { return e.listo; }), totListos = X.redondear(listos.reduce(function (s, e) { return s + e.totalPagar; }, 0));
@@ -415,8 +417,9 @@
       if (!D.repartidores) return cab + X.esqueleto(3);
       var pc = mc ? SM.porConfirmar() : null;
       cab += (mc ? '' : '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>Los pagos todavía salen de Google Sheets</b>Lo que importes queda guardado en «semanas», pero esta página sigue mostrando las hojas hasta que se cambie <code>fuentePagos</code> a <code>\'control\'</code> en config.js.</div></div>') +
+        excluidosHtml() +
         (pc && pc.semanas ? '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>' + entero(pc.semanas) + ' semanas en planillas sin confirmar · ' + bs(pc.total) + '</b>Cuando llegue el extracto del banco, ábrelo en «Planillas generadas» y toca «Conciliar extracto». <button class="btn sec chico" data-filtro="enviado" type="button">Ver la lista</button></div></div>' : '');
-      var ev = lista().map(evaluar).filter(function (e) { return e.semanas.length; });
+      var ev = porPagar().map(evaluar).filter(function (e) { return e.semanas.length; });
       var envL = mc ? SM.enviados() : [];
       var semanas = {}; ev.forEach(function (e) { e.semanas.forEach(function (s) { semanas[s.p.semana] = 1; }); });
       if (P.filtro === 'enviado') { semanas = {}; envL.forEach(function (s) { semanas[s.semana] = 1; }); }
@@ -466,7 +469,7 @@
         '</div>';
     },
     despues: function (el) {
-      var ev = D.repartidores ? lista().map(evaluar).filter(function (e) { return e.semanas.length; }) : [];
+      var ev = D.repartidores ? porPagar().map(evaluar).filter(function (e) { return e.semanas.length; }) : [];
       el.querySelectorAll('[data-filtro]').forEach(function (b) { b.addEventListener('click', function () { P.filtro = b.getAttribute('data-filtro'); P.pag = 0; P.planilla = ''; X.refrescar(); if (b.classList.contains('kpi')) X.verTabla(); }); });
       var bq = el.querySelector('#bPagos'); if (bq) bq.addEventListener('input', debounce(function () { P.buscar = bq.value; P.pag = 0; X.refrescar(); setFoco('#bPagos'); }, 300));
       var ss = el.querySelector('#sSemana'); if (ss) ss.addEventListener('change', function () { P.semana = ss.value; P.pag = 0; X.refrescar(); });
@@ -484,7 +487,7 @@
       var bp = el.querySelector('#btnPlanilla'); if (bp) bp.addEventListener('click', function () {
         // Las cuentas salen de BDYango en vivo: se espera a que termine de leerse
         bp.disabled = true; bp.innerHTML = X.anilloBoton() + 'Leyendo BDYango';
-        (X.banco ? X.banco.cargarBDYango() : Promise.resolve()).then(function () { bp.disabled = false; bp.innerHTML = ic('descargar') + 'Planilla de pago'; planilla(lista().map(evaluar).filter(function (e) { return e.semanas.length; })); });
+        (X.banco ? X.banco.cargarBDYango() : Promise.resolve()).then(function () { bp.disabled = false; bp.innerHTML = ic('descargar') + 'Planilla de pago'; planilla(porPagar().map(evaluar).filter(function (e) { return e.semanas.length; })); });
       });
       var bc = el.querySelector('#btnCierres'); if (bc) bc.addEventListener('click', verCierres);
       var bi = el.querySelector('#btnImportar'); if (bi) bi.addEventListener('click', function () { X.semanas.importar(); });
@@ -511,6 +514,43 @@
   function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
   function setFoco(sel) { var e = document.querySelector(sel); if (e) { e.focus(); var v = e.value; e.value = ''; e.value = v; } }
 
+  function nombreCiudad(c) { var t = String(c || '').trim().toUpperCase(), M = (X.semanas && X.semanas.CIUDADES) || {}; return M[t] || ({ SC: 'Santa Cruz', CBBA: 'Cochabamba', LP: 'La Paz' })[t] || String(c || ''); }
+  /* ── Excluidos de pagos (2.4.92): cuentas de prueba u otros casos. Solo el administrador. Doc config/excluidos de CONTROL.
+     No borra nada: sus semanas siguen en «semanas» y en los reportes; solo no salen por pagar, en la planilla ni en la lista de facturación. ── */
+  function excluidosHtml() {
+    var ids = Object.keys(D.excluidos || {}); if (!ids.length) return '';
+    return '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>' + entero(ids.length) + (ids.length === 1 ? ' repartidor excluido' : ' repartidores excluidos') + ' de pagos</b>No salen por pagar ni en la planilla; los reportes los siguen contando. ' +
+      ids.map(function (k) { var x = D.excluidos[k] || {}; return '<span class="sub">' + esc(x.nombre || k) + ' · ID ' + esc(k) + (x.motivo ? ' · ' + esc(x.motivo) : '') + (X.esAdmin() ? ' <button class="btn sec chico" data-incluir="' + esc(k) + '" type="button">Volver a incluir</button>' : '') + '</span>'; }).join('') + '</div></div>';
+  }
+  function cambiarExcluido(id, nombre, excluir, alTerminar) {
+    if (!X.esAdmin()) { X.aviso('Solo un administrador puede excluir repartidores.'); return; }
+    var ref = X.dbC.collection('config').doc('excluidos'), d = {};
+    if (excluir) {
+      X.ventana('Excluir de pagos', esc(nombre) + ' · ID ' + esc(id),
+        '<div class="fm"><div class="fila"><label for="exMotivo">Motivo</label><input id="exMotivo" maxlength="120" value="Cuenta de prueba"></div></div>' +
+        '<div class="aviso-caja">' + ic('ayuda') + '<div><b>Qué pasa</b>Deja de salir en Pagos pendientes, en la planilla del banco (y en «sin datos bancarios») y en la lista de facturación. No se borra nada: sus semanas siguen guardadas y los reportes las siguen contando, para que no descuadren. Se puede volver a incluir.</div></div>',
+        '<button class="btn sec" data-cerrar>Cancelar</button><button class="btn" data-ok>Excluir</button>', function (v, cerrar) {
+          v.querySelector('[data-ok]').addEventListener('click', function () {
+            var motivo = v.querySelector('#exMotivo').value.trim(), dato = { nombre: nombre || '', motivo: motivo, quien: S.usuario.email, cuando: new Date().toISOString() };
+            d['ids.' + id] = dato;
+            ref.set({ ids: {} }, { merge: true }).then(function () { return ref.update(d); }).then(function () {
+              D.excluidos = D.excluidos || {}; D.excluidos[id] = dato;
+              return X.bitacora('Excluyó repartidor de pagos', nombre + ' · ID ' + id + (motivo ? ' · ' + motivo : ''));
+            }).then(function () { cerrar(); X.aviso('Excluido de pagos'); if (alTerminar) alTerminar(); else X.refrescar(); }, function (e) { console.error(e); X.aviso('No se pudo guardar. Revisa tus permisos.'); });
+          });
+        });
+      return;
+    }
+    d['ids.' + id] = firebase.firestore.FieldValue.delete();
+    X.confirmar('Volver a incluir', esc(nombre || id) + ' vuelve a salir por pagar y en la planilla.', function () {
+      ref.update(d).then(function () { if (D.excluidos) delete D.excluidos[id]; return X.bitacora('Volvió a incluir repartidor en pagos', (nombre || '') + ' · ID ' + id); })
+        .then(function () { X.aviso('Incluido de nuevo'); X.refrescar(); }, function (e) { console.error(e); X.aviso('No se pudo guardar.'); });
+    }, 'Volver a incluir');
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-incluir]'); if (!b) return;
+    ev.preventDefault(); var k = b.getAttribute('data-incluir'); cambiarExcluido(k, ((D.excluidos || {})[k] || {}).nombre || '', false);
+  });
   /* Planilla de pago: archivo de carga masiva del Banco Ganadero (js/banco.js), una fila por semana pagada.
      Los listos sin cuenta bancaria quedan fuera y se avisan. */
   function planilla(ev) {
@@ -522,7 +562,11 @@
         '<div class="dato"><small>Filas para el banco</small><b class="num">' + entero(a.lineas.length) + '</b></div>' +
         '<div class="dato"><small>Total a pagar</small><b class="num">' + bs(a.total) + '</b></div></div>' +
       (a.sinCuenta.length ? '<div class="aviso-caja mb">' + ic('excepcion') + '<div><b>' + entero(a.sinCuenta.length) + ' repartidores listos no entran al banco · ' + bs(totSin) + '</b>Les faltan datos bancarios. Quedan fuera de esta planilla y en su portal verán el motivo. <button class="btn sec chico" id="plCuentas" type="button">Ver cuentas</button></div></div>' +
-        '<div class="card mb">' + X.tabla([{ t: 'Repartidor', html: function (x) { return '<b>' + esc(x.nombre) + '</b><span class="sub num">ID ' + esc(x.id) + '</span>'; } }, { t: 'Motivo', k: 'motivo' }, { t: 'Importe', clase: 'monto', html: function (x) { return bs(x.importe); } }], a.sinCuenta, { tam: 8 }) + '</div>' : '') +
+        '<div class="card mb">' + X.tabla([{ t: 'Repartidor', html: function (x) { return '<b>' + esc(x.nombre) + '</b><span class="sub num">ID ' + esc(x.id) + '</span>'; } },
+          { t: 'Ciudad', html: function (x) { return esc(nombreCiudad(x.ciudad)) || '<span class="muted">Sin ciudad</span>'; } },
+          { t: 'Semanas que no recibirá', html: function (x) { return (x.detalle || []).map(function (d) { return esc(semanaCorta(d.semana)) + ' · ' + bs(d.importe); }).join('<br>') || esc((x.semanas || []).map(semanaCorta).join(', ')); } },
+          { t: 'Motivo', k: 'motivo' }, { t: 'Importe', clase: 'monto', html: function (x) { return bs(x.importe); } },
+          { t: '', html: function (x) { return X.esAdmin() ? '<button class="btn sec chico" data-excluir="' + esc(x.id) + '" data-nom="' + esc(x.nombre) + '" type="button" title="Cuenta de prueba u otro caso: deja de salir por pagar y sin datos bancarios. Los reportes lo siguen contando.">Excluir</button>' : ''; } }], a.sinCuenta, { tam: 20 }) + '</div>' : '') +
       '<div class="fm"><div class="dos"><div class="fila"><label for="plFecha">Fecha de pago</label><input id="plFecha" type="date" value="' + X.hoyISO() + '"></div>' +
         '<div class="fila"><label for="plNombre">Nombre del archivo</label><input id="plNombre" value="' + esc((sem ? sem.replace(/G\d{4}$/, '') + ' ' : '') + 'Planilla Banco') + '"></div></div></div>' +
       (mc
@@ -530,7 +574,10 @@
         : '<label class="interruptor"><input type="checkbox" id="chkCierre" checked>Guardar esta planilla en «Planillas generadas»</label>'),
       '<button class="btn sec" data-cerrar>Cancelar</button><button class="btn" data-ok' + (a.lineas.length ? '' : ' disabled') + '>' + ic('descargar') + 'Descargar planilla del banco</button>',
       function (v, cerrar) {
+        if (a.sinCuenta.length) v.style.width = 'min(940px,100%)';   // la tabla de «sin datos bancarios» tiene 6 columnas
         var pc = v.querySelector('#plCuentas'); if (pc) pc.addEventListener('click', function () { cerrar(); B.verCuentas(); });
+        // Excluir de pagos desde la lista de «sin datos bancarios»: se cierra y se vuelve a armar la planilla sin él
+        v.querySelectorAll('[data-excluir]').forEach(function (b) { b.addEventListener('click', function () { cambiarExcluido(b.getAttribute('data-excluir'), b.getAttribute('data-nom'), true, function () { cerrar(); planilla(porPagar().map(evaluar).filter(function (e) { return e.semanas.length; })); }); }); });
         v.querySelector('[data-ok]').addEventListener('click', function () {
           var btn = v.querySelector('[data-ok]'), fecha = v.querySelector('#plFecha').value, nombre = v.querySelector('#plNombre').value.trim() || 'Planilla Banco';
           if (!fecha) { X.aviso('Elige la fecha de pago.'); return; }
@@ -1130,6 +1177,6 @@
     });
   }
 
-  X.evaluar = evaluar; X.cubreGrupo = cubreGrupo; X.ordenSemana = ordenSemana; X.semanaCorta = semanaCorta; X.lista = lista;
+  X.ciudadDe = ciudadDe; X.evaluar = evaluar; X.cubreGrupo = cubreGrupo; X.ordenSemana = ordenSemana; X.semanaCorta = semanaCorta; X.lista = lista;
   X.detalleRepartidor = detalleRepartidor; X.accesosCliente = accesosCliente; X.debounce = debounce; X.setFoco = setFoco; X.corte = corte; X.ultimoCorte = ultimoCorte; X.facturaTarde = facturaTarde; X.emitidaATiempo = emitidaATiempo; X.buscaRepartidor = buscaRepartidor; X.celularDe = celularDe;
 })();

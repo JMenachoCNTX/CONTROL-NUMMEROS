@@ -310,7 +310,9 @@
       var oks = e.semanas.filter(function (s) { return s.ok; }), c = cuentaDe(e.r.id), falta = faltaEnCuenta(c);
       if (falta.length) {
         var m = falta.join(', ');
-        sinCuenta.push({ id: String(e.r.id), nombre: e.r.nombre || '', importe: e.totalPagar, motivo: m.charAt(0).toUpperCase() + m.slice(1), semanas: oks.map(function (s) { return s.p.semana; }), docs: oks.map(function (s) { return s.p._doc; }).filter(Boolean) });
+        sinCuenta.push({ id: String(e.r.id), nombre: e.r.nombre || '', importe: e.totalPagar, motivo: m.charAt(0).toUpperCase() + m.slice(1), semanas: oks.map(function (s) { return s.p.semana; }), docs: oks.map(function (s) { return s.p._doc; }).filter(Boolean),
+          // 2.4.92: ciudad y cada semana que no recibirá, con su importe
+          ciudad: (oks[0] ? (X.ciudadDe ? X.ciudadDe(e.r, oks[0].p) : oks[0].p.ciudad) : e.r.ciudad) || '', detalle: oks.map(function (s) { return { semana: s.p.semana, importe: X.redondear(Number(s.p.importe) || 0) }; }) });
         return;
       }
       pagan.push(e);
@@ -473,7 +475,9 @@
     }
     hojas.push({ nombre: 'Pagos ' + titulo, columnas: 14, importe: 6, estado: 12, resumen: true, filas: pagos });
     if ((p.retenidosDet || []).length) hojas.push({ nombre: 'Retenidos', importe: 2, filas: [['ID del mensajero', 'Nombre completo', 'Importe retenido', 'Motivo']].concat(p.retenidosDet.map(function (r) { return [numOTexto(r.id), r.nombre, r.importe, r.motivo]; })) });
-    if ((p.sinCuenta || []).length) hojas.push({ nombre: 'Sin cuenta bancaria', importe: 2, filas: [['ID del mensajero', 'Nombre completo', 'Importe', 'Semanas']].concat(p.sinCuenta.map(function (r) { return [numOTexto(r.id), r.nombre, r.importe, (r.semanas || []).join(', ')]; })) });
+    if ((p.sinCuenta || []).length) hojas.push({ nombre: 'Sin cuenta bancaria', importe: 3, filas: [['ID del mensajero', 'Nombre completo', 'Ciudad', 'Importe', 'Semanas', 'Motivo']].concat(p.sinCuenta.map(function (r) {
+      return [numOTexto(r.id), r.nombre, (X.semanas && X.semanas.CIUDADES[String(r.ciudad || '').toUpperCase()]) || r.ciudad || '', r.importe, r.detalle ? r.detalle.map(function (d) { return d.semana + ' (' + bs(d.importe) + ')'; }).join(', ') : (r.semanas || []).join(', '), r.motivo || ''];
+    })) });
     if ((p.rebotados || []).length) hojas.push({ nombre: 'Rebotados', importe: 3, filas: [['ID del mensajero', 'Nombre', 'Semana', 'Importe', 'Estado en el banco', 'Banco']].concat(p.rebotados.map(function (r) { return [numOTexto(r.id), r.nombre, r.sem, r.importe, r.estado, r.banco]; })) });
     return X.excel(hojas, 'Detalle Pagos ' + titulo, estiloDetalle).then(function () { X.bitacora('Descargó detalle de pagos', titulo); });
   }
