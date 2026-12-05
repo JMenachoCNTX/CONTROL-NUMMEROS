@@ -276,6 +276,7 @@
   function filtrarClientes(l) {
     var b = X.normal(CL.buscar);
     return l.filter(function (c) {
+      if (!X.esFijo(c.idYango)) return false;
       if (CL.filtro === 'yango' && !c.idYango) return false;
       if (CL.filtro === 'otros' && c.idYango) return false;
       return !b || (X.normal(c.nombre) + ' ' + c.codigo + ' ' + c.nit + ' ' + c.ci + ' ' + c.celular + ' ' + c.idYango + ' ' + X.normal(c.brinda)).indexOf(b) >= 0;
@@ -550,6 +551,7 @@
     return X.chip(t[0], t[1]) + (sub ? '<span class="sub">' + sub + '</span>' : '');
   }
   function excepcionVisible(e, b) {
+    if (!e.grupo && !X.esFijo(e.idYango)) return false;
     if (!b) return true;
     return X.normal([e.nombre, e.idYango, e.motivo].join(' ')).indexOf(b) >= 0 || (!e.grupo && X.buscaRepartidor(e.idYango, b));
   }

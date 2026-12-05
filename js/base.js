@@ -458,6 +458,7 @@
     var ct = document.getElementById('cabTitulo'), h1 = el.querySelector('.pg-tit h1');
     if (ct) ct.innerHTML = h1 ? h1.innerHTML : PAG[p].t;
     document.title = PAG[p].t.replace(/<[^>]+>/g, '') + ' · CONTROL NUMMEROS v' + C.version;
+    if (CTRL.fijado) CTRL.fijado.alPintar(el, p);
     if (CTRL.presencia) { CTRL.presencia.iniciar(); CTRL.presencia.cambioPagina(); }
     if (!sinHistorial) history.pushState(null, '', '#/' + p);
     else history.replaceState(null, '', '#/' + p);
@@ -482,6 +483,7 @@
   function tabla(cols, filas, o) {
     o = o || {};
     var tam = o.tam || 50, pag = o.pag || 0, total = filas.length;
+    if (pag * tam >= total) pag = 0; // p. ej. al fijar un repartidor arriba la lista se achica
     var trozo = filas.slice(pag * tam, pag * tam + tam);
     // o.grupos = [{ t: 'Título del bloque', n: columnas }]: fila de títulos por bloque arriba (bloques alternos con fondo)
     if (o.grupos) { var ci = 0; o.grupos.forEach(function (g, gi) { for (var j = 0; j < g.n; j++) { var cc = cols[ci + j]; if (!cc) break; cc.clase = ((cc.clase || '').replace(/\s*\b(blo-alt|blo-ini)\b/g, '') + (gi % 2 ? ' blo-alt' : '') + (j === 0 && gi ? ' blo-ini' : '')).trim(); } ci += g.n; }); }
@@ -701,6 +703,7 @@
       '<div class="cuerpo">' +
         '<header class="cab"><button class="icono-btn" data-accion="alternar" title="Ocultar / mostrar menú" aria-label="Ocultar o mostrar el menú">' + ic('menu') + '</button>' +
           '<h1 class="cab-tit" id="cabTitulo"></h1>' +
+          '<div class="fijo" id="fijo"></div>' +
           '<div class="cab-estado" id="cabEstado"></div>' +
           '<div class="cab-r">' +
             '<div class="presencia" id="presencia"></div>' +
@@ -712,6 +715,7 @@
         '<main class="contenido" id="pagina"></main>' +
       '</div></div>';
     pintarMenu();
+    if (CTRL.fijado) CTRL.fijado.pintar();
   }
   function avisoPortal() {
     var el = document.getElementById('avisoPortal'); if (!el) return;

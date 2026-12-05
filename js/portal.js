@@ -325,7 +325,7 @@
       var pest = '<div class="pestanas" role="tablist">' + VISTAS_CH.map(function (v) { return '<button role="tab" aria-selected="' + (CH.vista === v[0]) + '" data-vch="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div>';
       var datos = CH[CH.vista];
       if (!datos) return cab + '<div class="card">' + pest + X.cargaBarra('Chats', 'Trayendo…') + '</div>';
-      var b = X.normal(CH.buscar), l = datos.filter(function (c) { return !b || (X.normal(c.nombre) + ' ' + c.id + ' ' + X.normal(c.pregunta) + ' ' + X.normal(c.titulo)).indexOf(b) >= 0; });
+      var b = X.normal(CH.buscar), l = datos.filter(function (c) { return X.esFijo(c.id) && (!b || (X.normal(c.nombre) + ' ' + c.id + ' ' + X.normal(c.pregunta) + ' ' + X.normal(c.titulo)).indexOf(b) >= 0); });
       var cols = CH.vista === 'archivoLecturas' ? [
         { t: 'Fecha', html: function (c) { return esc(typeof c.fecha === 'string' ? c.fecha : X.fechaHora(c.fecha)); } },
         { t: 'Repartidor', html: function (c) { return esc(c.nombre) + '<span class="sub num">ID ' + esc(c.id) + '</span>'; } },

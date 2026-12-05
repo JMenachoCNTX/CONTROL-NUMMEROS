@@ -681,6 +681,7 @@
       var cuenta = { todos: B.lista.length, activos: B.lista.filter(function (x) { return /ACTIV/.test(X.normal(x.estadoYango)) && !/DESACTIV/.test(X.normal(x.estadoYango)); }).length,
         sinbanco: B.lista.length - conCta.length, sincodigo: conCta.filter(function (x) { return x.desconocido; }).length };
       var l = B.lista.filter(function (x) {
+        if (!X.esFijo(x.id)) return false;
         if (BY.ciudad && x.ciudad !== BY.ciudad) return false;
         if (BY.filtro === 'activos' && !(/ACTIV/.test(X.normal(x.estadoYango)) && !/DESACTIV/.test(X.normal(x.estadoYango)))) return false;
         if (BY.filtro === 'sinbanco' && x.cuenta) return false;

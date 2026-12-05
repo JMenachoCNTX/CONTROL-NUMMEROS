@@ -484,6 +484,7 @@
     function visibles() {
       var b = X.normal(E.buscar), o = col(E.orden);
       return c.filas.filter(function (x) {
+        if (!X.esFijo(x.id)) return false;
         if (E.g && grupo(x.r) !== E.g) return false;
         if (E.res && x.r !== E.res) return false;
         if (E.sem && x.semana !== E.sem) return false;
@@ -640,6 +641,7 @@
   function obsFiltradas() {
     var b = X.normal(O.buscar);
     return observadas().filter(function (f) {
+      if (!X.esFijo(f.id)) return false;
       if (O.caso && casoDe(f) !== O.caso) return false;
       return !b || X.normal([f.nombre, f.razonEmisor, f.id, f.nitEmisor, f.numero, f.motivo, f.autorizacion, X.celularDe(f.id), formasImporte(f.importe)].join(' ')).indexOf(b) >= 0;
     });

@@ -53,6 +53,7 @@
       var cuenta = { revisar: todos.filter(function (x) { return x.revisar; }).length, incompletos: todos.filter(function (x) { return x.faltan; }).length, vencida: todos.filter(function (x) { return x.matVencida; }).length, todos: todos.length };
       var b = X.normal(DC.buscar);
       var l = todos.filter(function (x) {
+        if (!X.esFijo(x.r.id)) return false;
         if (DC.filtro === 'revisar' && !x.revisar) return false;
         if (DC.filtro === 'incompletos' && !x.faltan) return false;
         if (DC.filtro === 'vencida' && !x.matVencida) return false;

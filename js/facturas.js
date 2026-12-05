@@ -57,6 +57,7 @@
     nombresFacturas();
     var b = X.normal(F.buscar);
     return (D.facturas || []).filter(function (f) {
+      if (!X.esFijo(f.id)) return false;
       if (F.tab === 'recibida' && f.estado !== 'recibida') return false;
       if (F.tab === 'observada' && f.estado !== 'observada' && f.estado !== 'rechazada') return false;
       if (F.tab === 'aprobada' && f.estado !== 'aprobada') return false;
@@ -129,6 +130,7 @@
   function lfFiltradas(todas) {
     var b = X.normal(LF.buscar);
     return todas.filter(function (x) {
+      if (!X.esFijo(x.id)) return false;
       if (LF.vista === 'faltan' && x.tiene) return false;
       if (LF.vista === 'con' && !x.tiene) return false;
       if (LF.contador && x.contador !== LF.contador) return false;

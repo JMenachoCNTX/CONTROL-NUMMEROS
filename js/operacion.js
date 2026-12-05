@@ -312,6 +312,7 @@
   function filtrarEnviados(envL) {
     var b = X.normal(P.buscar || '');
     return envL.filter(function (s) {
+      if (!X.esFijo(s.id)) return false;
       if (P.planilla && s.planilla !== P.planilla) return false;   // abierta desde «Planillas generadas» → «Ver pagos»
       if (P.semana && s.semana !== P.semana) return false;
       if (P.ciudad && (s.ciudad || 'sin') !== P.ciudad) return false;
@@ -528,6 +529,7 @@
   });
   function filtrarPagos(ev) {
     return ev.filter(function (e) {
+      if (!X.esFijo(e.r.id)) return false;
       if (P.semana && !e.semanas.some(function (s) { return s.p.semana === P.semana; })) return false;
       if (P.filtro === 'ver' || P.filtro === 'pre' || P.filtro === 'falta') { if (!e.semanas.some(function (s) { return grupoPago(s) === P.filtro; })) return false; }
       if (P.cliente && !!e.cliente !== (P.cliente === 'si')) return false;
@@ -814,6 +816,7 @@
   function filtrarSinFac(l) {
     var b = X.normal(H.buscarS);
     return l.filter(function (x) {
+      if (!X.esFijo(x.id)) return false;
       if (H.contS && x.contador !== H.contS) return false;
       if (H.estS === 'falta' && !(x.estado === 'falta' || x.estado === 'porEmitir' || x.estado === 'observada' || x.estado === 'fuera')) return false;
       if (H.estS === 'con' && !(x.estado === 'subida' || x.estado === 'aprobada' || x.estado === 'contax')) return false;
@@ -862,7 +865,7 @@
   function filtrarHist() {
     completarNombres();
     var b = X.normal(H.buscar);
-    return (D.hist || []).filter(function (h) { return !b || (X.normal(h.nombre) + ' ' + h.id + ' ' + h.semana + ' ' + h.factura + ' ' + h.nit).indexOf(b) >= 0 || buscaRepartidor(h.id, b); })
+    return (D.hist || []).filter(function (h) { return X.esFijo(h.id) && (!b || (X.normal(h.nombre) + ' ' + h.id + ' ' + h.semana + ' ' + h.factura + ' ' + h.nit).indexOf(b) >= 0 || buscaRepartidor(h.id, b)); })
       .sort(function (a, z) { return String(z.fecha).localeCompare(String(a.fecha)) || X.normal(a.nombre).localeCompare(X.normal(z.nombre)); });
   }
   function pagosPorFecha() {
@@ -919,7 +922,7 @@
       if (H.sub === 'graficos') cuerpo = graficos;
       else if (H.sub === 'sinfac') cuerpo = htmlSinFac();
       else if (H.sub === 'fechas') {
-        var filasF = filasFecha(nF); H.listaF = filasF;
+        var filasF = filasFecha(nF).filter(function (h) { return X.esFijo(h.id); }); H.listaF = filasF;
         var totF = filasF.reduce(function (s, h) { return s + (Number(h.importe) || 0); }, 0);
         cuerpo = '<div class="herr">' +
             '<select id="sFecha" aria-label="Fecha de pago">' + l.map(function (x) { var k = x.iso || x.fecha; return '<option value="' + esc(k) + '"' + (k === H.fecha ? ' selected' : '') + '>' + esc(x.fecha) + ' · ' + entero(x.filas.length) + ' pagos · ' + bs(x.total) + '</option>'; }).join('') + '</select>' +
@@ -1010,6 +1013,7 @@
   function filtrarRep() {
     var b = X.normal(R.buscar);
     return lista().filter(function (r) {
+      if (!X.esFijo(r.id)) return false;
       if (R.filtro === 'pendientes' && !(r.pendientes || []).length) return false;
       if (R.filtro === 'nohab' && r.habilitado !== false) return false;
       if (R.filtro === 'sinpoliza' && r.poliza) return false;
@@ -1202,6 +1206,7 @@
   function filtrarTr(todos) {
     var b = X.normal(TR.buscar);
     return todos.filter(function (x) {
+      if (!X.esFijo(x.r.id)) return false;
       if (TR.estado === 'abiertos' && !x.abierto) return false;
       if (TR.estado === 'cerrados' && x.abierto) return false;
       if (TR.tipo && x.t.tipo !== TR.tipo) return false;
