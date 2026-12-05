@@ -24,6 +24,7 @@
       var l = [];
       Object.keys(res.docs).forEach(function (id) { if (id === '_meta') return; var x = res.docs[id]; x._id = id; l.push(x); });
       D.panelClientes = { lista: l, leido: new Date() };
+      escucharEnVivo('bdclientes');
     }, function (e) { console.warn('Clientes del Panel:', e); D.panelClientes = { lista: [], error: 'No se pudo leer la base de clientes del Panel. Revisa que tu usuario del Panel tenga permiso para ver Clientes.' }; })
       .then(function () { if (/^(clientes|facturas|pagos|tablero)$/.test(S.pagina) && !document.querySelector('.velo')) X.refrescar(); });
     return cargandoPanel;
@@ -170,19 +171,67 @@
     return [String(r.fechaPago || '').slice(0, 7), mesBO(Date.parse(r.fechaISO || '')), per ? (cat === 'facturacion' ? per : mesSig(per)) : '']
       .filter(function (m) { return /^\d{4}-\d{2}$/.test(m); }).sort().pop() || '';
   }
+  function reducirRec(r) { var m = mesCubre(r); return m ? { m: m, n: digitos(r.nit), c: String(r.clienteId || '').trim(), _upd: r._upd || 0 } : { _upd: r._upd || 0 }; }
+  function armarCobertura(docs) {
+    var max = {};
+    Object.keys(docs).forEach(function (id) {
+      var x = docs[id]; if (!x.m) return;
+      [x.n, x.c ? 'id:' + x.c : ''].forEach(function (k) { if (k && (!max[k] || max[k] < x.m)) max[k] = x.m; });
+    });
+    D.cobertura = { max: max, leido: new Date(), docs: docs };
+  }
+  /* v2.4.94 · EN VIVO: fichas (bdclientes) y pagos (recepciones) del Panel. Después de la lectura inicial se escuchan solo los
+     documentos con «_upd» nuevo (el Panel y la pasarela lo ponen en cada cambio): un pago de la pasarela o un cliente que pasa a
+     «Activo» se ve en CONTROL en segundos, sin recargar. Margen de 10 min por el reloj de cada computadora. */
+  var VIVO = {}, pintarVivo = null;
+  function repintarVivo() {
+    clearTimeout(pintarVivo);
+    pintarVivo = setTimeout(function () {
+      if (/^(clientes|facturas|pagos|tablero)$/.test(S.pagina) && !document.querySelector('.velo')) X.refrescar();
+    }, 1500);
+  }
+  function escucharEnVivo(nombre) {
+    if (VIVO[nombre] || !X.dbPn || !S.panelUsuario) return;
+    VIVO[nombre] = X.dbPn.collection(nombre).where('_upd', '>', Date.now() - 600000).onSnapshot(function (q) {
+      var cambios = q.docChanges(); if (!cambios.length) return;
+      var huboCambio = false;
+      if (nombre === 'bdclientes') {
+        var P = D.panelClientes; if (!P || !P.lista) return;
+        var porId = {}; P.lista.forEach(function (x, i) { porId[x._id] = i; });
+        var l = P.lista.slice();
+        cambios.forEach(function (c) {
+          var id = c.doc.id; if (id === '_meta') return;
+          if (c.type === 'removed') return;   // un borrado se refleja en la próxima lectura completa
+          var x = c.doc.data(); x._id = id;
+          var antes = id in porId ? l[porId[id]] : null;
+          if (antes && antes._upd === x._upd) return;   // ya estaba igual (primera lectura)
+          if (id in porId) l[porId[id]] = x; else { porId[id] = l.length; l.push(x); }
+          huboCambio = true;
+        });
+        if (huboCambio) D.panelClientes = { lista: l, leido: new Date() };
+      } else {
+        var C = D.cobertura; if (!C || !C.docs) return;
+        var docs = Object.assign({}, C.docs);
+        cambios.forEach(function (c) {
+          if (c.type === 'removed') return;   // sale de la consulta solo si se borró: la próxima lectura completa lo quita
+          var r = reducirRec(c.doc.data()), a = docs[c.doc.id];
+          if (a && a._upd === r._upd && a.m === r.m) return;
+          docs[c.doc.id] = r; huboCambio = true;
+        });
+        if (huboCambio) armarCobertura(docs);
+      }
+      if (huboCambio) repintarVivo();
+    }, function (e) { console.warn('En vivo (' + nombre + '):', e); VIVO[nombre] = null; });
+  }
   var cargandoCob = null;
   function cargarCobertura(forzar) {
     if (cargandoCob && !cargandoCob.listo) return cargandoCob;   // ya terminada: se vuelve a leer (solo lo cambiado, salvo forzar)
     var col = X.dbPn.collection('recepciones');
     // ~11 mil recepciones: se leen todas cada 3 días (como el Panel) y en la copia solo se guarda el mes cubierto; al abrir, solo las cambiadas (_upd)
     var rec = X.leerConCopia('recepciones', { completa: col, cambios: col, campo: '_upd', dias: 3, forzar: forzar, dueno: S.panelUsuario && S.panelUsuario.uid,
-      reducir: function (r) { var m = mesCubre(r); return m ? { m: m, n: digitos(r.nit), c: String(r.clienteId || '').trim(), _upd: r._upd || 0 } : { _upd: r._upd || 0 }; } }).then(function (res) {
-      var max = {};
-      Object.keys(res.docs).forEach(function (id) {
-        var x = res.docs[id]; if (!x.m) return;
-        [x.n, x.c ? 'id:' + x.c : ''].forEach(function (k) { if (k && (!max[k] || max[k] < x.m)) max[k] = x.m; });
-      });
-      D.cobertura = { max: max, leido: new Date() };
+      reducir: reducirRec }).then(function (res) {
+      armarCobertura(res.docs);
+      escucharEnVivo('recepciones');
     }, function (e) { console.warn('Cobertura (recepciones del Panel):', e); D.cobertura = { sin: true }; });
     // Semanas en que CONTAX desistió (Panel → «Desistir»). Las reglas del Portal solo dejan leerlas al administrador.
     var des = X.dbP.collection('emisionContax').where('desistida', '==', true).get().then(function (q) {
