@@ -434,7 +434,7 @@
   }, true);
 
   /* Excepción por grupo: un solo registro para todos los clientes CONTAX o todo La Paz. No cubre facturas observadas. */
-  var GRUPOS = { contax: 'Clientes CONTAX', LPZ: 'La Paz' };
+  var GRUPOS = { contax: 'Clientes CONTAX (que pagaron ese mes)', LPZ: 'La Paz' };
   function semanaGrupo(e) {
     if (!e.semana || e.semana === '*') return 'Todas, también las próximas';
     return X.semanaCorta(e.semana) + (e.yAnteriores ? ' y anteriores' : '');
