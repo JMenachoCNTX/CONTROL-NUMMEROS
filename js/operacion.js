@@ -85,6 +85,32 @@
     var d = X.padron && X.padron.dato(r.id);
     return CB.mapa[String(r.id)] || (d && d.ciudad) || '';
   }
+  /* 2.4.97 · Ciudad de un repartidor (sin semana): portal (última planilla) → BDYango → historial → base propia.
+     Devuelve el código SCZ / CBBA / LPZ o ''. */
+  var CR = { rep: null, by: null, hist: null, mapa: {} };
+  function codCiudad(c) { var t = String(c || '').trim().toUpperCase(); return t === 'SC' ? 'SCZ' : t === 'LP' ? 'LPZ' : /^(SCZ|CBBA|LPZ)$/.test(t) ? t : ''; }
+  function ciudadRep(id) {
+    id = String(id == null ? '' : id).trim(); if (!id) return '';
+    var by = D.bdyango && D.bdyango.lista;
+    if (CR.rep !== D.repartidores || CR.by !== by || CR.hist !== D.hist) {
+      CR.rep = D.repartidores; CR.by = by; CR.hist = D.hist; CR.mapa = {};
+      var m = CR.mapa;
+      var fh = {};
+      (D.hist || []).forEach(function (h) { var c = codCiudad(h.ciudad), k = String(h.id), f = String(h.fecha || ''); if (c && !(fh[k] > f)) { m[k] = c; fh[k] = f; } }); // gana el pago más nuevo
+      (by || []).forEach(function (x) { var c = codCiudad(x.ciudad); if (c) m[String(x.id)] = c; });
+      if (D.repartidores) D.repartidores.forEach(function (r) { var c = codCiudad(r.ciudad); if (c) m[String(r.id)] = c; });
+    }
+    if (CR.mapa[id]) return CR.mapa[id];
+    var d = X.padron && X.padron.dato(id);
+    return (d && codCiudad(d.ciudad)) || '';
+  }
+  /* Celda «Ciudad» y filtro con las 3 ciudades (+ «Sin ciudad») */
+  function celdaCiudad(id) { var c = ciudadRep(id); return c ? esc(nombreCiudad(c)) : '<span class="muted">—</span>'; }
+  function selCiudad(idSel, valor) {
+    return '<select id="' + idSel + '" aria-label="Ciudad"><option value="">Todas las ciudades</option>' + ['SCZ', 'CBBA', 'LPZ'].map(function (c) { return '<option value="' + c + '"' + (valor === c ? ' selected' : '') + '>' + nombreCiudad(c) + '</option>'; }).join('') +
+      '<option value="sin"' + (valor === 'sin' ? ' selected' : '') + '>Sin ciudad</option></select>';
+  }
+  function deCiudad(id, valor) { return !valor || (ciudadRep(id) || 'sin') === valor; }
   function cubreSemana(e, p) {
     if (!e.semana || e.semana === '*') return true;
     if (e.yAnteriores) return ordenSemana(p.semana) <= ordenSemana(e.semana);
@@ -464,6 +490,7 @@
         (P.filtro === 'listos' && f.length && X.puedeEditar() ? '<div class="aviso-caja mb" style="margin-top:8px">' + ic('check') + '<div><b id="selTxt">' + (selTexto(ev) || 'Ninguno seleccionado') + '</b>Marca a quiénes quieres pagar y toca «Planilla de pago»: se genera solo con los marcados y los demás quedan en Listos para la próxima planilla. Sin marcar a nadie, van todos los listos. <button class="btn sec chico" id="selNada" type="button">Quitar selección</button></div></div>' : '') +
         (P.filtro === 'enviado' ? tablaEnviados(envL) : f.length ? X.tabla((P.filtro === 'listos' && X.puedeEditar() ? [{ t: '<input type="checkbox" id="selTodos" aria-label="Marcar todos los listos de esta lista"' + (f.every(function (e) { return P.sel[String(e.r.id)]; }) ? ' checked' : '') + '>', html: function (e) { return '<input type="checkbox" data-sel="' + esc(e.r.id) + '" aria-label="Incluir en la planilla"' + (P.sel[String(e.r.id)] ? ' checked' : '') + '>'; } }] : []).concat([
           { t: 'Repartidor', html: function (e) { return '<b>' + esc(e.r.nombre || 'Sin nombre') + '</b><span class="sub num">ID ' + esc(e.r.id) + (e.cliente ? ' · ' : '') + '</span>' + (e.cliente ? X.chip('contax', 'Cliente CONTAX') : '') + (e.r.nombreSistema ? '<span class="sub">' + X.chip('neutro', 'Nombre colocado por el sistema') + '</span>' : ''); } },
+          { t: 'Ciudad', html: function (e) { var m = {}; e.semanas.forEach(function (s) { var c = codCiudad(ciudadDe(e.r, s.p)); if (c) m[c] = 1; }); var l = Object.keys(m); return l.length ? esc(l.map(nombreCiudad).join(' · ')) : celdaCiudad(e.r.id); } },
           { t: 'Semanas', html: function (e) { return e.semanas.map(function (s) { return '<div style="margin:2px 0"><span class="num">' + esc(semanaCorta(s.p.semana)) + '</span> ' + chipSemana(s.estado) + (s.p.rebote ? ' ' + X.chip('mal', 'Rebotó en el banco') : '') + '</div>'; }).join(''); } },
           { t: 'Estado', html: function (e) {
             var falta = e.listo && X.banco ? X.banco.faltaEnCuenta(X.banco.cuentaDe(e.r.id)) : [];
@@ -472,7 +499,7 @@
           { t: 'Pendiente', clase: 'monto', html: function (e) { return bs(e.total); } },
           { t: 'A pagar', clase: 'monto', html: function (e) { return '<b>' + bs(e.totalPagar) + '</b>'; } },
           { t: '', html: function (e) { return X.botonHabilitar(e.r.id); } }
-        ]), f, { clic: true, pag: P.pag, pie: (P.filtro === 'listos' && X.puedeEditar() ? '<td></td>' : '') + '<td colspan="3">Total (' + entero(nSem(f)) + ' pagos · ' + entero(f.length) + ' repartidores)</td><td class="monto">' + bs(tot(f, 'total')) + '</td><td class="monto">' + bs(tot(f, 'totalPagar')) + '</td><td></td>' })
+        ]), f, { clic: true, pag: P.pag, pie: (P.filtro === 'listos' && X.puedeEditar() ? '<td></td>' : '') + '<td colspan="4">Total (' + entero(nSem(f)) + ' pagos · ' + entero(f.length) + ' repartidores)</td><td class="monto">' + bs(tot(f, 'total')) + '</td><td class="monto">' + bs(tot(f, 'totalPagar')) + '</td><td></td>' })
           : X.vacio('Nada que mostrar con estos filtros', '', 'marca/graficos/ilu-crecimiento-reportes.png')) +
         '</div>';
     },
@@ -802,7 +829,7 @@
   }
 
   /* ══════════ HISTORIAL DE PAGOS ══════════ */
-  var H = { buscar: '', pagT: 0, sub: 'fechas', fecha: '', buscarF: '', pagF: 0, buscarS: '', pagS: 0, contS: '', estS: '' };
+  var H = { buscar: '', ciudad: '', pagT: 0, sub: 'fechas', fecha: '', buscarF: '', pagF: 0, buscarS: '', pagS: 0, contS: '', estS: '' };
   /* ── Pagos sin factura: pagados (vacío o «Pago Retenido») cruzados con la lista de facturación ── */
   var EST_LF = { falta: ['mal', 'Falta factura'], porEmitir: ['contax', 'CONTAX debe emitir'], subida: ['pend', 'Subida · por revisar'], observada: ['mal', 'Observada'], aprobada: ['ok', 'Emitida ✅'], contax: ['contax', 'Emitida por CONTAX ✅'], fuera: ['mal', 'No está en la lista'] };
   function pagosSinFactura() {
@@ -849,7 +876,7 @@
       ], l, { clic: true, tam: 50, pag: H.pagS, pie: '<td colspan="2">Total (' + entero(l.length) + ' pagos)</td><td class="monto">' + bs(tl) + '</td><td colspan="3"></td>' }) + '</div>';
   }
   /* Todos los pagos con las columnas de HistPagosMTG (lo que puede pedir auditoría) */
-  var COLS_HIST = [['Fecha de pago', function (h) { return X.fecha(h.fecha); }], ['Semana', 'semana'], ['Rango (Días)', 'rango'], ['ID del mensajero', 'id'], ['Nombre completo', 'nombre'],
+  var COLS_HIST = [['Fecha de pago', function (h) { return X.fecha(h.fecha); }], ['Semana', 'semana'], ['Rango (Días)', 'rango'], ['ID del mensajero', 'id'], ['Nombre completo', 'nombre'], ['Ciudad', function (h) { return nombreCiudad(codCiudad(h.ciudad) || ciudadRep(h.id)); }],
     ['Importe total', 'importe'], ['Comentarios', 'comentario'], ['Nro Factura', 'factura'], ['Fecha Factura', 'fechaFactura'], ['NIT Factura', 'nit'],
     ['Nro Autorización', 'autorizacion'], ['Mes de Pago', 'mes'], ['Gestión SEM', 'gestion']];
   function valorHist(h, c) { return typeof c[1] === 'function' ? c[1](h) : (h[c[1]] == null ? '' : h[c[1]]); }
@@ -862,10 +889,11 @@
       h.nombre = (r && r.nombre) || by[h.id] || '';
     });
   }
+  function ciudadHist(h) { return !H.ciudad || (codCiudad(h.ciudad) || ciudadRep(h.id) || 'sin') === H.ciudad; }
   function filtrarHist() {
     completarNombres();
     var b = X.normal(H.buscar);
-    return (D.hist || []).filter(function (h) { return X.esFijo(h.id) && (!b || (X.normal(h.nombre) + ' ' + h.id + ' ' + h.semana + ' ' + h.factura + ' ' + h.nit).indexOf(b) >= 0 || buscaRepartidor(h.id, b)); })
+    return (D.hist || []).filter(function (h) { return X.esFijo(h.id) && ciudadHist(h) && (!b || (X.normal(h.nombre) + ' ' + h.id + ' ' + h.semana + ' ' + h.factura + ' ' + h.nit).indexOf(b) >= 0 || buscaRepartidor(h.id, b)); })
       .sort(function (a, z) { return String(z.fecha).localeCompare(String(a.fecha)) || X.normal(a.nombre).localeCompare(X.normal(z.nombre)); });
   }
   function pagosPorFecha() {
@@ -922,17 +950,17 @@
       if (H.sub === 'graficos') cuerpo = graficos;
       else if (H.sub === 'sinfac') cuerpo = htmlSinFac();
       else if (H.sub === 'fechas') {
-        var filasF = filasFecha(nF).filter(function (h) { return X.esFijo(h.id); }); H.listaF = filasF;
+        var filasF = filasFecha(nF).filter(function (h) { return X.esFijo(h.id) && ciudadHist(h); }); H.listaF = filasF;
         var totF = filasF.reduce(function (s, h) { return s + (Number(h.importe) || 0); }, 0);
         cuerpo = '<div class="herr">' +
             '<select id="sFecha" aria-label="Fecha de pago">' + l.map(function (x) { var k = x.iso || x.fecha; return '<option value="' + esc(k) + '"' + (k === H.fecha ? ' selected' : '') + '>' + esc(x.fecha) + ' · ' + entero(x.filas.length) + ' pagos · ' + bs(x.total) + '</option>'; }).join('') + '</select>' +
-            '<div class="buscar">' + ic('buscar') + '<input type="search" id="bHistF" placeholder="Buscar en esta fecha: nombre, ID, celular, NIT, razón social, autorización, semana o factura" value="' + esc(H.buscarF) + '"></div>' +
+            '<div class="buscar">' + ic('buscar') + '<input type="search" id="bHistF" placeholder="Buscar en esta fecha: nombre, ID, celular, NIT, razón social, autorización, semana o factura" value="' + esc(H.buscarF) + '"></div>' + selCiudad('sHistCiu', H.ciudad) +
             '<button class="btn sec chico" id="btnExpFecha">' + ic('descargar') + 'Excel de esta fecha</button>' +
             (X.esAdmin() && X.semanas && D.hist && D.hist.length ? '<button class="btn sec chico" id="btnCambiarFecha">' + ic('reloj') + 'Cambiar fecha de pago</button>' : '') + '</div>' +
           (nF ? '<p class="muted" style="margin:0 0 10px">Semanas: ' + esc(Object.keys(nF.semanas).map(semanaCorta).join(', ')) + ' · <b>' + entero(filasF.length) + ' pagos · ' + bs(totF) + '</b> · toca un pago para ver el informe del repartidor</p>' : '') +
-          tablaHist(filasF, H.pagF, '<td colspan="5">Total</td><td class="monto">' + bs(totF) + '</td><td colspan="7"></td>');
+          tablaHist(filasF, H.pagF, '<td colspan="6">Total</td><td class="monto">' + bs(totF) + '</td><td colspan="7"></td>');
       } else {
-        cuerpo = '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bHist" placeholder="Buscar por nombre, ID, celular, NIT, razón social, autorización, semana o factura" value="' + esc(H.buscar) + '"></div>' +
+        cuerpo = '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bHist" placeholder="Buscar por nombre, ID, celular, NIT, razón social, autorización, semana o factura" value="' + esc(H.buscar) + '"></div>' + selCiudad('sHistCiu', H.ciudad) +
             '<button class="btn sec chico" id="btnExpTodo">' + ic('descargar') + 'Excel (' + entero(todos.length) + ')</button></div>' +
           '<p class="muted" style="margin:0 0 10px"><b>' + entero(todos.length) + ' pagos · ' + bs(todos.reduce(function (s, h) { return s + h.importe; }, 0)) + '</b> · toca un pago para ver el informe del repartidor</p>' +
           tablaHist(todos, H.pagT);
@@ -976,6 +1004,7 @@
       });
       var sf = el.querySelector('#sFecha'); if (sf) sf.addEventListener('change', function () { H.fecha = sf.value; H.pagF = 0; X.refrescar(); });
       var bf = el.querySelector('#bHistF'); if (bf) bf.addEventListener('input', debounce(function () { H.buscarF = bf.value; H.pagF = 0; X.refrescar(); setFoco('#bHistF'); }, 300));
+      var shc = el.querySelector('#sHistCiu'); if (shc) shc.addEventListener('change', function () { H.ciudad = shc.value; H.pagT = 0; H.pagF = 0; X.refrescar(); });
       var bh = el.querySelector('#bHist'); if (bh) bh.addEventListener('input', debounce(function () { H.buscar = bh.value; H.pagT = 0; X.refrescar(); setFoco('#bHist'); }, 350));
       var enc = COLS_HIST.map(function (c) { return c[0]; }), fila = function (h) { return COLS_HIST.map(function (c) { return valorHist(h, c); }); };
       var bxf = el.querySelector('#btnExpFecha'); if (bxf) bxf.addEventListener('click', function () {
@@ -1009,7 +1038,7 @@
   }
 
   /* ══════════ REPARTIDORES ══════════ */
-  var R = { buscar: '', filtro: 'todos', pag: 0 };
+  var R = { buscar: '', filtro: 'todos', ciudad: '', pag: 0 };
   function filtrarRep() {
     var b = X.normal(R.buscar);
     return lista().filter(function (r) {
@@ -1018,6 +1047,7 @@
       if (R.filtro === 'nohab' && r.habilitado !== false) return false;
       if (R.filtro === 'sinpoliza' && r.poliza) return false;
       if (R.filtro === 'contax' && !X.clienteDe(r)) return false;
+      if (!deCiudad(r.id, R.ciudad)) return false;
       if (b && !buscaRepartidor(r.id, b)) return false;
       return true;
     }).sort(function (a, b2) { return X.normal(a.nombre).localeCompare(X.normal(b2.nombre)); });
@@ -1033,10 +1063,11 @@
       return cab + '<div class="card"><div class="pestanas">' + [['todos', 'Todos'], ['pendientes', 'Con pendientes'], ['nohab', 'No habilitados'], ['sinpoliza', 'Sin póliza'], ['contax', 'Clientes CONTAX']].map(function (p) {
         return '<button aria-selected="' + (R.filtro === p[0]) + '" data-f="' + p[0] + '">' + p[1] + ' <em class="num">' + entero(n[p[0]]) + '</em></button>';
       }).join('') + '</div>' +
-        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bRep" placeholder="Buscar por nombre, ID, celular, NIT, razón social o autorización" value="' + esc(R.buscar) + '"></div></div>' +
+        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bRep" placeholder="Buscar por nombre, ID, celular, NIT, razón social o autorización" value="' + esc(R.buscar) + '"></div>' + selCiudad('sRepCiu', R.ciudad) + '</div>' +
         (f.length ? X.tabla([
           { t: 'Repartidor', html: function (r) { return '<b>' + esc(r.nombre || 'Sin nombre') + '</b><span class="sub num">ID ' + esc(r.id) + '</span>' + (r.nombreSistema ? '<span class="sub">' + X.chip('neutro', 'Nombre colocado por el sistema') + '</span>' : ''); } },
           { t: 'Celular', html: function (r) { return '<span class="num">' + esc(X.telVisible(r.celular)) + '</span>'; } },
+          { t: 'Ciudad', html: function (r) { return celdaCiudad(r.id); } },
           { t: 'Situación', html: function (r) { return (r.habilitado === false ? X.chip('mal', 'No habilitado') : X.chip('ok', 'Habilitado')) + ' ' + (r.poliza ? '' : X.chip('pend', 'Sin póliza')) + (X.clienteDe(r) ? ' ' + X.chip('contax', 'CONTAX') : ''); } },
           { t: 'Pendiente', clase: 'monto', html: function (r) { var p = (r.resumen || {}).pendientes || {}; var nh = (r.noHab || [])[0]; return p.cantidad ? '<b>' + bs(p.total) + '</b><span class="sub">' + p.cantidad + ' sem.</span>' : nh ? '<span class="muted">Bs 0</span><span class="sub">' + esc(nh.semana) + ' no hab.</span>' : '<span class="muted">—</span>'; } },
           { t: 'Último pago', clase: 'monto', html: function (r) { var h = (r.historial || [])[0]; return h ? bs(h.importe) + '<span class="sub">' + esc(h.fechaPago) + '</span>' : '<span class="muted">—</span>'; } }
@@ -1046,6 +1077,7 @@
     despues: function (el) {
       if (!D.repartidores) return;
       el.querySelectorAll('[data-f]').forEach(function (b) { b.addEventListener('click', function () { R.filtro = b.getAttribute('data-f'); R.pag = 0; X.refrescar(); }); });
+      var sc = el.querySelector('#sRepCiu'); if (sc) sc.addEventListener('change', function () { R.ciudad = sc.value; R.pag = 0; X.refrescar(); });
       var bq = el.querySelector('#bRep'); if (bq) bq.addEventListener('input', debounce(function () { R.buscar = bq.value; R.pag = 0; X.refrescar(); setFoco('#bRep'); }, 300));
       el.querySelectorAll('[data-pag]').forEach(function (b) { b.addEventListener('click', function () { R.pag = Number(b.getAttribute('data-pag')); X.refrescar(); }); });
       var f = filtrarRep();
@@ -1053,8 +1085,8 @@
       var bin = el.querySelector('#btnImpNit'); if (bin) bin.addEventListener('click', importarNits);
       var be = el.querySelector('#btnExpRep');
       if (be) be.addEventListener('click', function () {
-        X.excel([{ nombre: 'Repartidores', filas: [['ID Yango', 'Nombre', 'Celular', 'Habilitado', 'Póliza', 'Cliente CONTAX', 'Semanas pendientes', 'Pendiente (Bs)', 'Pagos recibidos', 'Total cobrado (Bs)']].concat(f.map(function (r) {
-          var re = r.resumen || {}; return [r.id, r.nombre, X.telVisible(r.celular), r.habilitado === false ? 'NO' : 'SÍ', r.poliza ? 'SÍ' : 'NO', X.clienteDe(r) ? 'SÍ' : '', (re.pendientes || {}).cantidad || 0, (re.pendientes || {}).total || 0, (re.pagados || {}).cantidad || 0, (re.pagados || {}).total || 0];
+        X.excel([{ nombre: 'Repartidores', filas: [['ID Yango', 'Nombre', 'Celular', 'Ciudad', 'Habilitado', 'Póliza', 'Cliente CONTAX', 'Semanas pendientes', 'Pendiente (Bs)', 'Pagos recibidos', 'Total cobrado (Bs)']].concat(f.map(function (r) {
+          var re = r.resumen || {}; return [r.id, r.nombre, X.telVisible(r.celular), nombreCiudad(ciudadRep(r.id)), r.habilitado === false ? 'NO' : 'SÍ', r.poliza ? 'SÍ' : 'NO', X.clienteDe(r) ? 'SÍ' : '', (re.pendientes || {}).cantidad || 0, (re.pendientes || {}).total || 0, (re.pagados || {}).cantidad || 0, (re.pagados || {}).total || 0];
         })) }], 'Repartidores-' + X.hoyISO());
       });
     }
@@ -1152,7 +1184,7 @@
   }
 
   /* ══════════ TRÁMITES ══════════ */
-  var TR = { buscar: '', tipo: '', estado: 'abiertos', pag: 0 };
+  var TR = { buscar: '', tipo: '', ciudad: '', estado: 'abiertos', pag: 0 };
   function todosTramites() {
     var l = [];
     lista().forEach(function (r) { (r.tramites || []).forEach(function (t) { l.push({ r: r, t: t, abierto: tramiteAbierto(t), o: X.aFecha(t.fecha) || 0 }); }); });
@@ -1177,10 +1209,11 @@
           return '<button aria-selected="' + (TR.estado === p[0]) + '" data-est="' + p[0] + '">' + p[1] + '</button>';
         }).join('') + '</div>' +
         '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bTr" placeholder="Buscar por nombre, ID o número" value="' + esc(TR.buscar) + '"></div>' +
-          '<select id="sTipo"><option value="">Todos los tipos</option>' + Object.keys(tipos).map(function (k) { return '<option' + (k === TR.tipo ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>' +
+          '<select id="sTipo"><option value="">Todos los tipos</option>' + Object.keys(tipos).map(function (k) { return '<option' + (k === TR.tipo ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' + selCiudad('sTrCiu', TR.ciudad) + '</div>' +
         (f.length ? X.tabla([
           { t: 'N.º', html: function (x) { return '<b class="num">' + esc(x.t.numero) + '</b><span class="sub">' + esc(x.t.tipo) + '</span>'; } },
           { t: 'Repartidor', html: function (x) { return esc(x.r.nombre) + '<span class="sub num">ID ' + esc(x.r.id) + '</span>'; } },
+          { t: 'Ciudad', html: function (x) { return celdaCiudad(x.r.id); } },
           { t: 'Fecha', html: function (x) { return esc(x.t.fecha); } },
           { t: 'Detalle', html: function (x) { return esc([x.t.asunto, x.t.detalle].filter(Boolean).join(' · ')); } },
           { t: 'Estado', html: function (x) { return X.chip(x.abierto ? 'pend' : 'ok', x.t.estado || 'Sin estado') + (x.t.resolucion ? '<span class="sub">' + esc(x.t.resolucion) + '</span>' : ''); } }
@@ -1192,13 +1225,14 @@
       el.querySelectorAll('[data-est]').forEach(function (b) { b.addEventListener('click', function () { TR.estado = b.getAttribute('data-est'); TR.pag = 0; X.refrescar(); }); });
       el.querySelectorAll('[data-tipo]').forEach(function (b) { b.addEventListener('click', function () { TR.tipo = b.getAttribute('data-tipo'); TR.estado = 'abiertos'; TR.pag = 0; X.refrescar(); }); });
       var st = el.querySelector('#sTipo'); if (st) st.addEventListener('change', function () { TR.tipo = st.value; TR.pag = 0; X.refrescar(); });
+      var stc = el.querySelector('#sTrCiu'); if (stc) stc.addEventListener('change', function () { TR.ciudad = stc.value; TR.pag = 0; X.refrescar(); });
       var bq = el.querySelector('#bTr'); if (bq) bq.addEventListener('input', debounce(function () { TR.buscar = bq.value; TR.pag = 0; X.refrescar(); setFoco('#bTr'); }, 300));
       el.querySelectorAll('[data-pag]').forEach(function (b) { b.addEventListener('click', function () { TR.pag = Number(b.getAttribute('data-pag')); X.refrescar(); }); });
       el.querySelectorAll('tr[data-fila]').forEach(function (tr) { tr.addEventListener('click', function () { var x = f[Number(tr.getAttribute('data-fila'))]; if (x) detalleRepartidor(x.r.uid); }); });
       var be = el.querySelector('#btnExpTr');
       if (be) be.addEventListener('click', function () {
-        X.excel([{ nombre: 'Trámites', filas: [['N.º', 'Tipo', 'Fecha', 'ID Yango', 'Nombre', 'Asunto', 'Detalle', 'Estado', 'Resolución', 'Comentario', 'Fecha respuesta']].concat(f.map(function (x) {
-          return [x.t.numero, x.t.tipo, x.t.fecha, x.r.id, x.r.nombre, x.t.asunto, x.t.detalle, x.t.estado, x.t.resolucion, x.t.comentario, x.t.fechaRespuesta];
+        X.excel([{ nombre: 'Trámites', filas: [['N.º', 'Tipo', 'Fecha', 'ID Yango', 'Nombre', 'Ciudad', 'Asunto', 'Detalle', 'Estado', 'Resolución', 'Comentario', 'Fecha respuesta']].concat(f.map(function (x) {
+          return [x.t.numero, x.t.tipo, x.t.fecha, x.r.id, x.r.nombre, nombreCiudad(ciudadRep(x.r.id)), x.t.asunto, x.t.detalle, x.t.estado, x.t.resolucion, x.t.comentario, x.t.fechaRespuesta];
         })) }], 'Tramites-' + X.hoyISO());
       });
     }
@@ -1210,11 +1244,12 @@
       if (TR.estado === 'abiertos' && !x.abierto) return false;
       if (TR.estado === 'cerrados' && x.abierto) return false;
       if (TR.tipo && x.t.tipo !== TR.tipo) return false;
+      if (!deCiudad(x.r.id, TR.ciudad)) return false;
       if (b && (X.normal(x.r.nombre) + ' ' + x.r.id + ' ' + X.normal(x.t.numero)).indexOf(b) < 0) return false;
       return true;
     });
   }
 
   X.ciudadDe = ciudadDe; X.evaluar = evaluar; X.cubreGrupo = cubreGrupo; X.ordenSemana = ordenSemana; X.semanaCorta = semanaCorta; X.lista = lista;
-  X.detalleRepartidor = detalleRepartidor; X.accesosCliente = accesosCliente; X.debounce = debounce; X.setFoco = setFoco; X.corte = corte; X.ultimoCorte = ultimoCorte; X.facturaTarde = facturaTarde; X.emitidaATiempo = emitidaATiempo; X.buscaRepartidor = buscaRepartidor; X.celularDe = celularDe;
+  X.detalleRepartidor = detalleRepartidor; X.accesosCliente = accesosCliente; X.debounce = debounce; X.setFoco = setFoco; X.corte = corte; X.ultimoCorte = ultimoCorte; X.facturaTarde = facturaTarde; X.emitidaATiempo = emitidaATiempo; X.buscaRepartidor = buscaRepartidor; X.celularDe = celularDe; X.ciudadRep = ciudadRep; X.celdaCiudad = celdaCiudad; X.selCiudad = selCiudad; X.deCiudad = deCiudad; X.nombreCiudad = nombreCiudad;
 })();

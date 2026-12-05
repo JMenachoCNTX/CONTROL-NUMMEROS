@@ -11,7 +11,7 @@
   var CFG = C.documentos || {};
   var TIPOS = { nit: 'Certificado de NIT', matricula: 'Matrícula de Comercio', roe: 'ROE', rcv: 'RCV', f200: 'Formulario 200 (IVA)', f400: 'Formulario 400 (IT)', eeff: 'Estados financieros' };
   var MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  var DC = { filtro: 'revisar', buscar: '', pag: 0 };
+  var DC = { filtro: 'revisar', buscar: '', ciudad: '', pag: 0 };
 
   function mesCerrado() { var d = new Date(Date.now() - 4 * 3600e3), x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)); return x.getUTCFullYear() + '-' + String(x.getUTCMonth() + 1).padStart(2, '0'); }
   function nombrePeriodo(p) { var m = String(p || '').match(/^(\d{4})-(\d{2})$/); return m ? MESES[Number(m[2]) - 1] + ' ' + m[1] : String(p || ''); }
@@ -57,15 +57,17 @@
         if (DC.filtro === 'revisar' && !x.revisar) return false;
         if (DC.filtro === 'incompletos' && !x.faltan) return false;
         if (DC.filtro === 'vencida' && !x.matVencida) return false;
+        if (!X.deCiudad(x.r.id, DC.ciudad)) return false;
         return !b || (X.normal(x.r.nombre) + ' ' + x.r.id).indexOf(b) >= 0;
       }).sort(function (a, z) { return (z.revisar - a.revisar) || X.normal(a.r.nombre).localeCompare(X.normal(z.r.nombre)); });
       DC.lista = l;
       return cab + '<div class="card"><div class="pestanas" role="tablist">' + [['revisar', 'Por revisar'], ['incompletos', 'Incompletos'], ['vencida', 'Matrícula vencida'], ['todos', 'Todos']].map(function (p) {
           return '<button role="tab" aria-selected="' + (DC.filtro === p[0]) + '" data-fd="' + p[0] + '">' + p[1] + ' <em class="num">' + entero(cuenta[p[0]]) + '</em></button>';
         }).join('') + '</div>' +
-        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bDoc" placeholder="Buscar por nombre o ID" value="' + esc(DC.buscar) + '"></div></div>' +
+        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bDoc" placeholder="Buscar por nombre o ID" value="' + esc(DC.buscar) + '"></div>' + X.selCiudad('sDocCiu', DC.ciudad) + '</div>' +
         (l.length ? X.tabla([
           { t: 'Repartidor', html: function (x) { return '<b>' + esc(x.r.nombre) + '</b><span class="sub num">ID ' + esc(x.r.id) + '</span>' + (x.cli ? X.chip('contax', 'Cliente CONTAX') : ''); } },
+          { t: 'Ciudad', html: function (x) { return X.celdaCiudad(x.r.id); } },
           { t: 'NIT · Matrícula · ROE', html: function (x) { return chipDoc(x.ins[0]) + ' ' + chipDoc(x.mat, x.mat ? matriculaOk(x.mat) : undefined) + ' ' + chipDoc(x.ins[1]); } },
           { t: 'Declaraciones ' + nombrePeriodo(mesCerrado()), html: function (x) { return x.cli ? '<span class="muted">Las presenta CONTAX</span>' : entero(x.mens.filter(Boolean).length) + ' de 3'; } },
           { t: 'EEFF ' + esc(CFG.gestionEEFF || ''), html: function (x) { return x.eeff ? chipDoc(x.eeff) : '<span class="muted">—</span>'; } },
@@ -75,6 +77,7 @@
     despues: function (el) {
       if (!D.documentos && S.portalUsuario) cargar().then(function () { if (S.pagina === 'documentos') X.refrescar(); });
       el.querySelectorAll('[data-fd]').forEach(function (b) { b.addEventListener('click', function () { DC.filtro = b.getAttribute('data-fd'); DC.pag = 0; X.refrescar(); }); });
+      var sc = el.querySelector('#sDocCiu'); if (sc) sc.addEventListener('change', function () { DC.ciudad = sc.value; DC.pag = 0; X.refrescar(); });
       var bq = el.querySelector('#bDoc'); if (bq) bq.addEventListener('input', X.debounce(function () { DC.buscar = bq.value; DC.pag = 0; X.refrescar(); X.setFoco('#bDoc'); }, 300));
       el.querySelectorAll('[data-pag]').forEach(function (b) { b.addEventListener('click', function () { DC.pag = Number(b.getAttribute('data-pag')); X.refrescar(); }); });
       el.querySelectorAll('tr[data-fila]').forEach(function (tr) { tr.addEventListener('click', function () { var x = (DC.lista || [])[Number(tr.getAttribute('data-fila'))]; if (x) detalle(x.r); }); });

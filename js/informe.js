@@ -47,7 +47,7 @@
     return {
       id: id, uid: uid, r: r, by: by, hist: hist, ev: ev, nombre: nombre,
       razon: (perfil && perfil.razonSocial) || nombre, nit: (perfil && perfil.nit) || by.nit || (hist.filter(function (h) { return h.nit; }).pop() || {}).nit || '',
-      telefono: by.telefono || (r && r.celular) || '', correo: by.correo || '',
+      telefono: by.telefono || (r && r.celular) || '', correo: by.correo || '', ciudad: X.ciudadRep ? X.nombreCiudad(X.ciudadRep(id)) : '',
       banco: cta ? (cta.bancoTexto || cta.banco || (X.banco ? X.banco.nombreBanco(cta) : '')) : '', cuenta: cta ? cta.cuenta : '',
       poliza: r ? !!r.poliza : false, estadoYango: by.estadoYango || '',
       habilitado: r ? r.habilitado !== false : true,
@@ -150,7 +150,7 @@
   function gruposInternos(d, v) {
     var e = estadoInterno(d), t = function (x) { return esc(x || '—'); };
     return [
-      { titulo: 'Datos personales', filas: [['Nombre', t(d.nombre)], ['ID Yango', t(d.id)], ['Celular', t(d.telefono)], ['NIT', t(d.nit)], ['Razón social', t(d.razon)], ['Correo', t(d.correo)], ['Banco', t(d.banco)], ['N.º de cuenta', t(d.cuenta)]] },
+      { titulo: 'Datos personales', filas: [['Nombre', t(d.nombre)], ['ID Yango', t(d.id)], ['Ciudad', t(d.ciudad)], ['Celular', t(d.telefono)], ['NIT', t(d.nit)], ['Razón social', t(d.razon)], ['Correo', t(d.correo)], ['Banco', t(d.banco)], ['N.º de cuenta', t(d.cuenta)]] },
       { titulo: 'Pagos', filas: [['Semana actual', 'Sem ' + e.semActual], ['Semana de pago', e.semPago ? 'Sem ' + e.semPago + (e.semCaso !== e.semPago ? ' · no figura en esta planilla' : e.importe != null ? ' · ' + bs(e.importe) : '') : '—'],
         ['Última semana habilitada', e.ultHab ? 'Sem ' + e.ultHab : 'Ninguna'], ['Yango', v(e.yango)], ['Estado de pago', v(e.pago)], ['Otras semanas pendientes', v(e.otras)]] },
       { titulo: 'Factura y póliza', filas: [['Facturación', v(e.fact)], ['Contador', v(e.contax)], ['Póliza de seguro', v(e.poliza)]] }
@@ -273,7 +273,7 @@
       (interno ? '' : '<div class="inf-kpis"><div><small>Total cobrado</small><b>' + bs(c.tot) + '</b></div><div><small>Pagos recibidos</small><b>' + entero(d.hist.length) + '</b></div><div><small>Pendiente</small><b>' + bs(c.totPend) + '</b></div><div><small>Último pago</small><b>' + (c.ultimo ? X.fecha(c.ultimo.fecha) : '—') + '</b></div></div>' +
       '<div class="inf-gen">' +
         '<div><b>Razón social</b><span>' + esc(d.razon || '—') + '</span></div><div><b>NIT</b><span>' + esc(d.nit || '—') + '</span></div><div><b>Teléfono</b><span>' + esc(d.telefono || '—') + '</span></div>' +
-        '<div><b>Correo</b><span>' + esc(d.correo || '—') + '</span></div><div><b>Banco</b><span>' + esc(d.banco || '—') + '</span></div><div><b>N.º de cuenta</b><span>' + esc(d.cuenta || '—') + '</span></div>' +
+        '<div><b>Ciudad</b><span>' + esc(d.ciudad || '—') + '</span></div><div><b>Correo</b><span>' + esc(d.correo || '—') + '</span></div><div><b>Banco</b><span>' + esc(d.banco || '—') + '</span></div><div><b>N.º de cuenta</b><span>' + esc(d.cuenta || '—') + '</span></div>' +
         '<div><b>Retención Yango</b>' + est(d.habilitado, 'Habilitado', 'No habilitado') + '</div><div><b>Retención MTG</b>' + est(!d.retenido, 'Sin retención', 'Retención') + '</div><div><b>Facturación MTG</b>' + est(!d.faltaFactura, 'En orden', 'Falta factura') + '</div>' +
         '<div><b>Póliza de seguro</b>' + est(d.poliza, 'Registrada', 'No registrada') + '</div><div><b>Estado en Yango</b><span>' + esc(d.estadoYango || '—') + '</span></div><div><b>Contador</b><span>' + esc(d.contador) + '</span></div>' +
       '</div>' +
@@ -343,7 +343,7 @@
         '<div class="kpi"><small>Promedio por pago</small><b class="num">' + bs(d.hist.length ? c.tot / d.hist.length : 0) + '</b><em>Débito fiscal 13%: ' + bs(c.tot * 0.13) + '</em></div>' +
       '</div>' +
       '<div class="card mb"><div class="h2">Datos generales</div><div class="datos" style="margin:0">' +
-        dato('Razón social', esc(d.razon || '—')) + dato('NIT', '<span class="num">' + esc(d.nit || '—') + '</span>') + dato('Teléfono', '<span class="num">' + esc(d.telefono || '—') + '</span>') + dato('Correo', esc(d.correo || '—')) +
+        dato('Razón social', esc(d.razon || '—')) + dato('NIT', '<span class="num">' + esc(d.nit || '—') + '</span>') + dato('Teléfono', '<span class="num">' + esc(d.telefono || '—') + '</span>') + dato('Ciudad', esc(d.ciudad || '—')) + dato('Correo', esc(d.correo || '—')) +
         dato('Banco', esc(d.banco || '—')) + dato('N.º de cuenta', '<span class="num">' + esc(d.cuenta || '—') + '</span>') + dato('Estado en Yango', esc(d.estadoYango || '—')) + dato('Contador', esc(d.contador)) +
       '</div></div>' +
       '<div class="graf-rejilla mb">' +
