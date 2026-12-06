@@ -258,7 +258,7 @@
     oscuro: ['los-cuatro-oscuro', 'pitagoras-muestra-sistema', 'contrato-euclides-oscuro', 'pitagoras-saludo-oscuro', 'apreton-arquimedes', 'portal-repartidores-arquimedes']
   };
   X.pagina('inicio', {
-    t: 'Inicio', i: 'inicio', orden: 0, sec: 'Operación',
+    t: 'Inicio', i: 'inicio', orden: 0.5, sec: 'Operación',
     render: function () {
       var h = Number(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz', hour: 'numeric', hour12: false })) % 24;
       var saludo = h < 12 ? 'Buenos días' : (h < 19 ? 'Buenas tardes' : 'Buenas noches');

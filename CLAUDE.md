@@ -48,7 +48,7 @@ El permiso se elige en **Panel → Usuarios → columna CONTROL**. Las reglas de
 - GitHub Pages desde la rama `main` (raíz), dominio **https://nummeroscontrol.contaxbolivia.com** (archivo `CNAME`, desde el 19/11/2026). La dirección vieja https://jmenachocntx.github.io/CONTROL-NUMMEROS/ redirige al dominio.
 - `firestore.rules` **no se publica solo**: hay que copiarlo y pegarlo en la consola de Firebase del proyecto `control--nummeros` → Firestore → Reglas → Publicar.
 - Aviso de nueva versión: `version-aviso.js` (copia del de `NUMMEROS_CRM`) muestra «Hay una nueva versión · Actualizar ahora» al publicar; no hay que tocar nada.
-- Versiones: `version` en `config.js` (hoy 101): **un solo número entero que sube de 1 en 1** (99, 100, 101…), igual que el Panel; nada de 2.4.x. También va en el `?v=` de los scripts en `index.html` y en el mensaje del commit (ej. "... (v100)").
+- Versiones: `version` en `config.js` (hoy 102): **un solo número entero que sube de 1 en 1** (99, 100, 101…), igual que el Panel; nada de 2.4.x. También va en el `?v=` de los scripts en `index.html` y en el mensaje del commit (ej. "... (v100)").
 
 ## Cuidados importantes
 - **El repositorio es PÚBLICO.** Nunca subir contraseñas, archivos `.json` de cuentas de servicio ni datos de clientes.
@@ -143,3 +143,4 @@ El permiso se elige en **Panel → Usuarios → columna CONTROL**. Las reglas de
 - **99 · Versión con un solo número** (pedido de Jhonny, 05/12/2026): se deja el formato 2.4.x y se usa un entero como el Panel. Sigue desde la última (2.4.98 → 99); la próxima es 100.
 - **100 · Fecha y hora arriba** (pedido de Jhonny, 05/12/2026): en la barra de arriba se quitó el texto «N repartidores · datos traídos hace…» (le quitaba espacio al buscador) y en su lugar va la hora y la fecha de Bolivia (`pintarCabecera` en base.js, se actualiza cada 20 s). Ese resumen quedó como ayuda al pasar el mouse sobre el reloj.
 - **101 · Pestaña Inicio** (pedido de Jhonny, 05/12/2026): como la del Panel: foto grande de los clásicos al azar (según modo claro u oscuro), saludo según la hora de Bolivia y «Sistemas a la medida de tu empresa.» (`X.pagina('inicio')` en operacion.js, CSS `.inicio-hero`). Es la primera del menú y la página de entrada (antes era Tablero); el logo del menú lleva a Inicio.
+- **102:** Inicio queda primero en el menú (`orden: 0.5`; con 0 el menú lo tomaba como «sin orden» y lo mandaba al final).
