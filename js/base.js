@@ -14,7 +14,7 @@
     portalUsuario: null,  // la misma cuenta en el proyecto del Portal
     rol: null,            // admin | operador | lectura
     nombre: '',
-    pagina: 'tablero',
+    pagina: 'inicio',
     oscuro: leer('ctrl_oscuro') === '1',
     menuMini: leer('ctrl_menu_mini') === '1',
     menuAbierto: false
@@ -127,6 +127,7 @@
   /* ── Íconos de línea (la marca no usa emojis) ── */
   var T = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
   var IC = {
+    inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
     tablero: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
     factura: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     pagos: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>',
@@ -420,7 +421,7 @@
 
   function pintarMenu() {
     var m = document.getElementById('menu'); if (!m) return;
-    var html = '<a class="menu-logo" href="#/tablero" data-ir="tablero"><img src="marca/logos/nummeros-logotipo-horizontal-blanco.svg" alt="NUMMEROS"><img class="menu-iso" src="marca/logos/nummeros-isotipo-blanco.svg" alt="NUMMEROS"><span class="ver">v' + esc(C.version) + '</span><small>CONTROL</small></a><div class="menu-links">';
+    var html = '<a class="menu-logo" href="#/inicio" data-ir="inicio"><img src="marca/logos/nummeros-logotipo-horizontal-blanco.svg" alt="NUMMEROS"><img class="menu-iso" src="marca/logos/nummeros-isotipo-blanco.svg" alt="NUMMEROS"><span class="ver">v' + esc(C.version) + '</span><small>CONTROL</small></a><div class="menu-links">';
     SECCIONES.forEach(function (sec) {
       var items = Object.keys(PAG).filter(function (k) { return PAG[k].sec === sec && !PAG[k].oculta && (!PAG[k].soloAdmin || esAdmin()); });
       items.sort(function (a, b) { return (PAG[a].orden || 50) - (PAG[b].orden || 50); });
@@ -449,7 +450,7 @@
   }
   setInterval(pintarCabecera, 20000);
   function ir(p, sinHistorial) {
-    if (!PAG[p] || (PAG[p].soloAdmin && !esAdmin())) p = 'tablero';
+    if (!PAG[p] || (PAG[p].soloAdmin && !esAdmin())) p = 'inicio';
     S.pagina = p;
     document.querySelectorAll('.velo').forEach(function (v) { v.remove(); });
     if (tip) tip.classList.remove('ver');
@@ -474,7 +475,7 @@
   window.addEventListener('popstate', function () {
     if (!S.rol) return;
     var h = (location.hash || '').replace('#/', '').split('?')[0];
-    ir(PAG[h] ? h : 'tablero', true);
+    ir(PAG[h] ? h : 'inicio', true);
   });
   function titulo(t, sub, acciones) {
     return '<div class="pg-tit"><div><h1>' + t + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (acciones ? '<div class="pg-acc">' + acciones + '</div>' : '') + '</div>';
@@ -966,7 +967,7 @@
       S.rol = acc.rol; S.nombre = acc.nombre;
       pintarApp(); avisoPortal();
       var h = (location.hash || '').replace('#/', '').split('?')[0];
-      S.pagina = PAG[h] ? h : 'tablero';
+      S.pagina = PAG[h] ? h : 'inicio';
       document.getElementById('pagina').innerHTML = esqueleto(6);
       if (!sessionStorage.getItem('ctrl_bitacora_entrada')) { try { sessionStorage.setItem('ctrl_bitacora_entrada', '1'); } catch (e) { } bitacora('Entró a CONTROL', ''); }
       recargarTodo();

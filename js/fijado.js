@@ -70,7 +70,7 @@
 
   /* Aviso arriba de cada pestaña mientras hay un repartidor fijado */
   function alPintar(el, p) {
-    if (!F.fijo || p === 'informe') return;
+    if (!F.fijo || p === 'informe' || p === 'inicio') return;
     var txt = FILTRAN[p] ? 'Mostrando solo a <b>' + esc(F.fijo.nombre) + '</b> (ID ' + esc(F.fijo.id) + ').' : 'Tienes fijado a <b>' + esc(F.fijo.nombre) + '</b>, pero esta pestaña muestra a todos.';
     el.insertAdjacentHTML('afterbegin', '<div class="fijo-aviso">' + ic('persona') + '<span>' + txt + '</span><button type="button" class="btn sec chico" data-fijo-quitar>Ver a todos</button></div>');
   }

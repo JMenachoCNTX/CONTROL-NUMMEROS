@@ -252,6 +252,24 @@
         blo('Pagos', fila('Pagados con factura', x.pagConF, '', 'ok') + fila('Pagados sin factura · excepciones', x.pagSinF, '', x.pagSinF.n ? 'mal' : '')) +
       '</div></div>';
   }
+  /* Inicio (v101): portada como la del Panel, con una foto al azar de los clásicos según el modo claro u oscuro */
+  var INICIO_IMGS = {
+    claro: ['arquimedes-saludo-claro', 'reunion-sala', 'apreton-manos-claro', 'los-cuatro-oscuro', 'pitagoras-muestra-sistema'],
+    oscuro: ['los-cuatro-oscuro', 'pitagoras-muestra-sistema', 'contrato-euclides-oscuro', 'pitagoras-saludo-oscuro', 'apreton-arquimedes', 'portal-repartidores-arquimedes']
+  };
+  X.pagina('inicio', {
+    t: 'Inicio', i: 'inicio', orden: 0, sec: 'Operación',
+    render: function () {
+      var h = Number(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz', hour: 'numeric', hour12: false })) % 24;
+      var saludo = h < 12 ? 'Buenos días' : (h < 19 ? 'Buenas tardes' : 'Buenas noches');
+      var nombre = String(S.nombre || '').split(/\s+/)[0];
+      var l = S.oscuro ? INICIO_IMGS.oscuro : INICIO_IMGS.claro, img = l[Math.floor(Math.random() * l.length)];
+      return '<section class="inicio-hero"><img src="marca/colaboracion/' + img + '.jpg" alt="Los clásicos de NUMMEROS junto al Contador Virtual de CONTAX">' +
+        '<div class="inicio-txt"><img class="inicio-logo" src="marca/logos/nummeros-logotipo-firma-blanco.svg" alt="NUMMEROS by CONTAX">' +
+        '<h1>' + saludo + (nombre ? ', ' + esc(nombre) : '') + '.</h1><p>Sistemas a la medida de tu empresa.</p></div></section>';
+    }
+  });
+
   X.pagina('tablero', {
     t: 'Tablero', i: 'tablero', orden: 1, sec: 'Operación',
     render: function () {

@@ -580,6 +580,14 @@ td .sub{font-size:11.5px}
 @media (max-width:980px){.fijo #fijoInf{display:none}}
 @media (max-width:640px){.cab-tit{display:none}.fijo,.fijo.con{max-width:none}.fijo-chip .num{display:none}}
 @media print{.menu,.cab,.pg-acc,.herr,.pestanas{display:none!important}.app{display:block}}
+/* v101 · Inicio (como el del Panel) */
+.inicio-hero{position:relative;overflow:hidden;border-radius:18px;min-height:min(74vh,640px);display:flex;align-items:flex-end;background:#051F20}
+.inicio-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.inicio-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,31,32,0) 35%,rgba(5,31,32,.88) 100%)}
+.inicio-txt{position:relative;z-index:1;padding:28px 30px;color:#fff;width:100%}
+.inicio-logo{height:44px;width:auto;display:block;margin-bottom:14px}
+.inicio-txt h1{font-size:26px;margin:0 0 4px;font-weight:600;color:#fff}
+.inicio-txt p{margin:0;color:#DAF1DE;font-size:15px}
 </style>
 </head>
 <body>
@@ -600,27 +608,27 @@ td .sub{font-size:11.5px}
   </div>
 </div>
 
-<script src="config.js?v=100"></script>
+<script src="config.js?v=101"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
-<script src="js/base.js?v=100"></script>
-<script src="js/operacion.js?v=100"></script>
-<script src="js/facturas.js?v=100"></script>
-<script src="js/conciliacion.js?v=100"></script>
-<script src="js/rcv.js?v=100"></script>
-<script src="js/portal.js?v=100"></script>
-<script src="js/gestion.js?v=100"></script>
-<script src="js/semanas.js?v=100"></script>
-<script src="js/banco.js?v=100"></script>
-<script src="js/auditoria.js?v=100"></script>
-<script src="js/reporte-pdf.js?v=100"></script>
-<script src="js/documentos.js?v=100"></script>
-<script src="js/informe.js?v=100"></script>
-<script src="js/padron.js?v=100"></script>
-<script src="js/presencia.js?v=100"></script>
-<script src="js/fijado.js?v=100"></script>
+<script src="js/base.js?v=101"></script>
+<script src="js/operacion.js?v=101"></script>
+<script src="js/facturas.js?v=101"></script>
+<script src="js/conciliacion.js?v=101"></script>
+<script src="js/rcv.js?v=101"></script>
+<script src="js/portal.js?v=101"></script>
+<script src="js/gestion.js?v=101"></script>
+<script src="js/semanas.js?v=101"></script>
+<script src="js/banco.js?v=101"></script>
+<script src="js/auditoria.js?v=101"></script>
+<script src="js/reporte-pdf.js?v=101"></script>
+<script src="js/documentos.js?v=101"></script>
+<script src="js/informe.js?v=101"></script>
+<script src="js/padron.js?v=101"></script>
+<script src="js/presencia.js?v=101"></script>
+<script src="js/fijado.js?v=101"></script>
 <script>CTRL.iniciar();</script>
 <script src="version-aviso.js" defer></script>
 </body>
