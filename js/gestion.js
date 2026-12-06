@@ -13,7 +13,7 @@
      Son los clientes «Activos» de Panel NUMMEROS → Clientes (colección `bdclientes` de crm-contax).
      Se editan en el Panel; aquí solo se ven, y se reconoce cuáles son repartidores de Yango
      (por NIT o celular, cruzando con BDYango y el portal). */
-  var CL = { buscar: '', filtro: 'todos', pag: 0 };
+  var CL = { buscar: '', filtro: 'todos', ciudad: '', pag: 0 };
   var cargandoPanel = null;
   function cargarPanelClientes(forzar) {
     if (cargandoPanel && !forzar) return cargandoPanel;
@@ -279,6 +279,7 @@
       if (!X.esFijo(c.idYango)) return false;
       if (CL.filtro === 'yango' && !c.idYango) return false;
       if (CL.filtro === 'otros' && c.idYango) return false;
+      if (CL.ciudad && (c.idYango ? X.ciudadRep(c.idYango) || 'sin' : 'sin') !== CL.ciudad) return false;
       return !b || (X.normal(c.nombre) + ' ' + c.codigo + ' ' + c.nit + ' ' + c.ci + ' ' + c.celular + ' ' + c.idYango + ' ' + X.normal(c.brinda)).indexOf(b) >= 0;
     }).sort(function (a, c) { return X.normal(a.nombre).localeCompare(X.normal(c.nombre)); });
   }
@@ -302,9 +303,10 @@
         '<div class="card"><div class="pestanas" role="tablist">' + [['todos', 'Activos'], ['yango', 'Son repartidores de Yango'], ['otros', 'No están en Yango']].map(function (p) {
           return '<button role="tab" aria-selected="' + (CL.filtro === p[0]) + '" data-fcl="' + p[0] + '">' + p[1] + ' <em class="num">' + entero(n[p[0]]) + '</em></button>';
         }).join('') + '</div>' +
-        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bCl" placeholder="Buscar por nombre, código, NIT, CI, celular o ID de Yango" value="' + esc(CL.buscar) + '"></div></div>' +
+        '<div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bCl" placeholder="Buscar por nombre, código, NIT, CI, celular o ID de Yango" value="' + esc(CL.buscar) + '"></div>' + X.selCiudad('sClCiu', CL.ciudad) + '</div>' +
         (l.length ? X.tabla([
           { t: 'Cliente', html: function (c) { return '<b>' + esc(c.nombre || 'Sin nombre') + '</b><span class="sub num">' + (c.codigo ? 'Código ' + esc(c.codigo) : '') + (c.celular ? ' · ' + esc(c.celular) : '') + '</span>'; } },
+          { t: 'Ciudad', html: function (c) { return c.idYango ? X.celdaCiudad(c.idYango) : '<span class="muted">—</span>'; } },
           { t: 'NIT', html: function (c) { return secreto(c.nit); } },
           { t: 'Accesos SIAT', html: function (c) { return (c.usuario ? secreto(c.usuario) + '<br>' : '') + secreto(c.claveSiat || c.clave); } },
           { t: 'Trabaja para', html: function (c) { return esc(c.brinda || '—'); } },
@@ -313,6 +315,7 @@
     },
     despues: function (el) {
       if (!D.panelClientes) cargarPanelClientes();
+      var scl = el.querySelector('#sClCiu'); if (scl) scl.addEventListener('change', function () { CL.ciudad = scl.value; CL.pag = 0; X.refrescar(); });
       var bq = el.querySelector('#bCl'); if (bq) bq.addEventListener('input', X.debounce(function () { CL.buscar = bq.value; CL.pag = 0; X.refrescar(); X.setFoco('#bCl'); }, 300));
       el.querySelectorAll('[data-fcl]').forEach(function (b) { b.addEventListener('click', function () { CL.filtro = b.getAttribute('data-fcl'); CL.pag = 0; X.refrescar(); }); });
       el.querySelectorAll('[data-pag]').forEach(function (b) { b.addEventListener('click', function () { CL.pag = Number(b.getAttribute('data-pag')); X.refrescar(); }); });
@@ -320,8 +323,8 @@
       el.querySelectorAll('tr[data-fila]').forEach(function (tr) { tr.addEventListener('click', function () { var c = (CL.lista || [])[Number(tr.getAttribute('data-fila'))]; if (c) fichaCliente(c); }); });
       var e = el.querySelector('#expCl');
       if (e) e.addEventListener('click', function () {
-        X.excel([{ nombre: 'Clientes CONTAX', filas: [['Código', 'Nombre', 'NIT', 'CI', 'Celular', 'Usuario', 'Contraseña', 'Contraseña SIAT', 'Trabaja para', 'Costo mensual', 'ID Yango']].concat((CL.lista || []).map(function (c) {
-          return [c.codigo, c.nombre, c.nit, c.ci, c.celular, c.usuario, c.clave, c.claveSiat, c.brinda, c.costo, c.idYango];
+        X.excel([{ nombre: 'Clientes CONTAX', filas: [['Código', 'Nombre', 'NIT', 'CI', 'Celular', 'Usuario', 'Contraseña', 'Contraseña SIAT', 'Trabaja para', 'Costo mensual', 'ID Yango', 'Ciudad']].concat((CL.lista || []).map(function (c) {
+          return [c.codigo, c.nombre, c.nit, c.ci, c.celular, c.usuario, c.clave, c.claveSiat, c.brinda, c.costo, c.idYango, c.idYango ? X.nombreCiudad(X.ciudadRep(c.idYango)) : ''];
         })) }], 'Clientes-CONTAX-' + X.hoyISO());
       });
     }
@@ -505,7 +508,9 @@
         q('form').addEventListener('submit', function (ev) { ev.preventDefault(); enviar(); });
       });
   }
-  var EX = { buscar: '', efecto: '' };
+  var EX = { buscar: '', efecto: '', ciudad: '' };
+  /* 2.4.98 · Ciudad de una excepción: la del repartidor; por grupo «La Paz» = LPZ; «Clientes CONTAX» = todas las ciudades */
+  function ciudadEx(e) { return e.grupo ? (e.grupo === 'contax' ? '*' : e.grupo) : (X.ciudadRep(e.idYango) || ''); }
   /* Qué hace hoy cada excepción: cuántos pagos pendientes libera de verdad.
      usa[id] = pagos que libera; ya[id] = pagos que cubre pero ya tenían su factura (no hacía falta). */
   function efectoExcepciones(l) {
@@ -552,6 +557,7 @@
   }
   function excepcionVisible(e, b) {
     if (!e.grupo && !X.esFijo(e.idYango)) return false;
+    if (EX.ciudad) { var ce = ciudadEx(e); if (ce !== '*' && (ce || 'sin') !== EX.ciudad) return false; }
     if (!b) return true;
     return X.normal([e.nombre, e.idYango, e.motivo].join(' ')).indexOf(b) >= 0 || (!e.grupo && X.buscaRepartidor(e.idYango, b));
   }
@@ -606,10 +612,11 @@
       if (EX.efecto === 'sin') l = l.filter(function (e) { return SIN[e._ef.tipo]; });
       else if (EX.efecto === 'con') l = l.filter(function (e) { return !SIN[e._ef.tipo] && e._ef.tipo !== 'inactiva'; });
       l.forEach(function (e, i) { e._n = i + 1; });
-      return cab + totalesExcepciones(lTot, usa) + '<div class="card"><div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bEx" placeholder="Buscar por nombre, ID, NIT o celular" value="' + esc(EX.buscar) + '"></div>' +
+      return cab + totalesExcepciones(lTot, usa) + '<div class="card"><div class="herr"><div class="buscar">' + ic('buscar') + '<input type="search" id="bEx" placeholder="Buscar por nombre, ID, NIT o celular" value="' + esc(EX.buscar) + '"></div>' + X.selCiudad('sExCiu', EX.ciudad) +
         '<select id="efEx" aria-label="Efecto"><option value="">Todas</option><option value="con"' + (EX.efecto === 'con' ? ' selected' : '') + '>Con efecto (liberan o ya se usaron)</option><option value="sin"' + (EX.efecto === 'sin' ? ' selected' : '') + '>Sin efecto (no hacían falta)</option></select></div>' + (l.length ? X.tabla([
         { t: 'N.º', clase: 'monto', html: function (e) { return '<span class="num muted">' + e._n + '</span>'; } },
         { t: 'Repartidor', html: function (e) { return '<b>' + esc(e.nombre || '—') + '</b><span class="sub' + (e.grupo ? '">Por grupo · habilita ' + entero(usa[e._id] || 0) + ' pagos' : ' num">ID ' + esc(e.idYango)) + '</span>'; } },
+        { t: 'Ciudad', html: function (e) { var c = ciudadEx(e); return c === '*' ? '<span class="muted">Todas</span>' : c ? esc(X.nombreCiudad(c)) : '<span class="muted">—</span>'; } },
         { t: 'Semana', html: function (e) { return e.grupo || e.yAnteriores ? esc(semanaGrupo(e)) : e.semana === '*' ? 'Todas' : esc(e.semana); } },
         { t: 'Tipo', html: function (e) { return X.chip(e.tipo === 'contax' ? 'contax' : 'neutro', { habilitar: 'Pago sin factura', contax: 'Pendiente de CONTAX', otro: 'Otro' }[e.tipo] || e.tipo); } },
         { t: 'Motivo', html: function (e) { return esc(e.motivo) + (e.hasta ? '<span class="sub">Vence ' + X.fecha(e.hasta) + '</span>' : ''); } },
@@ -621,6 +628,7 @@
     },
     despues: function (el) {
       var n = el.querySelector('#nuevaEx'); if (n) n.addEventListener('click', function () { nuevaExcepcion(); });
+      var sxc = el.querySelector('#sExCiu'); if (sxc) sxc.addEventListener('change', function () { EX.ciudad = sxc.value; X.refrescar(); });
       var fe = el.querySelector('#efEx'); if (fe) fe.addEventListener('change', function () { EX.efecto = fe.value; X.refrescar(); });
       var be = el.querySelector('#bEx'); if (be) be.addEventListener('input', X.debounce(function () { EX.buscar = be.value; X.refrescar(); X.setFoco('#bEx'); }, 300));
       var ng = el.querySelector('#nuevaGr'); if (ng) ng.addEventListener('click', function () { excepcionGrupo(); });
