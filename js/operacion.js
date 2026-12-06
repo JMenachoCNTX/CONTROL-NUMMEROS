@@ -274,10 +274,7 @@
     t: 'Tablero', i: 'tablero', orden: 1, sec: 'Operación',
     render: function () {
       var nombre = String(S.nombre || '').split(/\s+/)[0];
-      var portada = '<section class="portada"><img class="foto" src="marca/colaboracion/reunion-sala.jpg" alt="Los tres clásicos de NUMMEROS y el Contador Virtual de CONTAX en una sala de reuniones">' +
-        '<div class="txt"><h2>Hola, ' + esc(nombre || 'equipo') + '</h2><p>Todo lo del Portal de repartidores, en un solo lugar: facturas, pagos y trámites.</p>' +
-        '<div class="acc"><button class="btn" data-ir="facturas">' + ic('factura') + 'Revisar facturas</button><button class="btn sec" data-ir="pagos">' + ic('pagos') + 'Ver pagos</button></div></div>' +
-        '<div class="insignia"><i><img src="marca/logos/nummeros-isotipo-blanco.svg" alt=""></i>Los tres clásicos<span>y el Contador Virtual de CONTAX</span></div></section>';
+      var portada = '';   // v103: el Tablero ya no lleva la foto de arriba (está en Inicio)
       if (!S.portalUsuario) return portada + '<div class="card">' + sinPortal() + '</div>';
       if (!D.repartidores) return portada + X.esqueleto(6);
       var l = porPagar(), ev = l.map(evaluar);
