@@ -437,12 +437,17 @@
       '<button data-accion="salir" title="Cerrar sesión" aria-label="Cerrar sesión">' + ic('salir') + '</button></div>';
     m.innerHTML = html;
   }
+  /* Arriba a la derecha: fecha y hora de Bolivia (v100). El resumen de datos queda como ayuda al pasar el mouse. */
   function pintarCabecera() {
     var c = document.getElementById('cabEstado'); if (!c) return;
-    var sync = D.sync && D.sync.ultima ? 'Sheets → portal ' + hace(D.sync.ultima) : '';
-    c.innerHTML = (D.cargadoEn ? '<span><b>' + entero(D.repartidores ? D.repartidores.size : 0) + '</b> repartidores · datos traídos ' + hace(D.cargadoEn) + '</span>' : '') +
-      (sync ? '<span class="muted">· ' + esc(sync) + '</span>' : '');
+    var ahora = new Date(), zona = { timeZone: 'America/La_Paz' };
+    var hora = ahora.toLocaleTimeString('es-BO', Object.assign({ hour: '2-digit', minute: '2-digit' }, zona));
+    var fecha = ahora.toLocaleDateString('es-BO', Object.assign({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, zona));
+    c.innerHTML = '<span class="cab-hora">' + esc(hora) + '</span><span class="cab-fecha">' + esc(fecha) + '</span>';
+    var sync = D.sync && D.sync.ultima ? ' · Sheets → portal ' + hace(D.sync.ultima) : '';
+    c.title = D.cargadoEn ? entero(D.repartidores ? D.repartidores.size : 0) + ' repartidores · datos traídos ' + hace(D.cargadoEn) + sync : '';
   }
+  setInterval(pintarCabecera, 20000);
   function ir(p, sinHistorial) {
     if (!PAG[p] || (PAG[p].soloAdmin && !esAdmin())) p = 'tablero';
     S.pagina = p;
