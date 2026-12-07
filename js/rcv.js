@@ -33,6 +33,7 @@
     ['Inmuebles y alquiler', /INMOBILIARIA|ALQUILER|CONDOMINIO/]
   ];
   function rubroDe(nom) { var t = X.normal(nom); for (var i = 0; i < RUBROS.length; i++) if (RUBROS[i][1].test(t)) return RUBROS[i][0]; return 'Sin identificar'; }
+  var cerca = function (a, b) { return Math.abs(a - b) <= 0.05; };
   function clave(v) { return String(v || '').replace(/\s+/g, '').toUpperCase(); }
   function nombreMes(m) { var p = String(m).split('-'); return (MESES[Number(p[1]) - 1] || '') + ' ' + p[0]; }
   function col() { return X.dbC.collection('cruces'); }
@@ -109,21 +110,35 @@
     if (!V.filas) return [];
     var c = V.doc.cols, ix = indiceHist(), ab = {}, aj = ajustes();
     (D.semanas || []).forEach(function (s) { ab[s.id + '|' + X.ordenSemana(s.semana)] = s.estado; });
-    var fx = indiceFacturas();
+    var fx = indiceFacturas(), pp = pagosPorId();
     return V.filas.map(function (o, i) {
-      var k = claveFila(o, c), a = aj[k], e = a ? Object.assign({}, o, { c: a.c || o.c, o: a.o != null ? a.o : o.o }) : o, p = fechaPago(e, ix, ab, c);
-      var imp = X.numero(o.d[c.imp]) || 0, cf = c.cf >= 0 ? X.numero(o.d[c.cf]) || 0 : 0, nom = String(o.d[c.nom] || '');
+      var k = claveFila(o, c), a = aj[k], e = a ? Object.assign({}, o, { c: a.c || o.c, o: a.o != null ? a.o : o.o }) : o;
+      var imp = X.numero(o.d[c.imp]) || 0;
+      // Duplicada = el repartidor tiene un pago de ese importe y ya lo cubre otra factura. Si no hay ningún pago de ese importe, es un importe no autorizado.
+      if (!a && (e.c === DUP || e.c === IMP) && e.i && !/repetida/i.test(e.o || '')) {
+        var hay = (pp[e.i] || []).some(function (v) { return cerca(v, imp); });
+        if (e.c === DUP && !hay) e = Object.assign({}, e, { c: IMP, o: 'No tiene ningún pago de ' + bs(imp) });
+        else if (e.c === IMP && hay) e = Object.assign({}, e, { c: DUP, o: 'Ya tiene otra factura por el pago de ' + bs(imp) });
+      }
+      var p = fechaPago(e, ix, ab, c), cf = c.cf >= 0 ? X.numero(o.d[c.cf]) || 0 : 0, nom = String(o.d[c.nom] || '');
       var g = e.c === RIDER ? (p.pagada ? 'pagada' : p.falta ? 'porPagar' : 'ident') : e.c === IDENT ? 'ident' : e.c === OTRAS ? 'otras' : 'notomar';
       return { i: i, k: k, o: e, p: p, g: g, imp: imp, cf: cf, nom: nom, rubro: e.c === OTRAS ? ((a && a.rubro) || rubroDe(nom)) : '', manual: !!a, dup: estadoDup(e, c, fx) };
     });
   }
-  /* ── Duplicadas de clientes CONTAX: las anula nuestro equipo desde Facturación del Panel ── */
+  /* Importes de todos los pagos de cada repartidor (semanas de la planilla + historial) */
+  function pagosPorId() {
+    var m = {}, add = function (id, v) { v = Number(v) || 0; if (id && v > 0) (m[id] = m[id] || []).push(v); };
+    (D.semanas || []).forEach(function (s) { add(String(s.id), s.importe); });
+    (D.hist || []).forEach(function (h) { add(String(h.id), h.importe); });
+    return m;
+  }
+  /* ── Duplicadas e importes no autorizados de clientes CONTAX: los anula nuestro equipo desde Facturación del Panel ── */
   function indiceFacturas() {
     var ix = {}; (D.facturas || []).forEach(function (f) { if (f.autorizacion) ix[clave(f.autorizacion)] = f; else if (f.numero) ix[P_limpia(f.nitEmisor) + '|' + P_limpia(f.numero)] = f; });
     return ix;
   }
   function estadoDup(e, c, fx) {
-    if (e.c !== DUP || !e.i || /repetida/i.test(e.o || '')) return ''; // una fila repetida en el Excel es una sola factura: no se anula
+    if ((e.c !== DUP && e.c !== IMP) || !e.i || /repetida/i.test(e.o || '')) return ''; // una fila repetida en el Excel es una sola factura: no se anula
     if ((e.k || X.conciliacion._puro.contadorVivo(e.i)) !== 'CONTAX') return '';
     var f = fx[clave(e.d[c.aut])] || fx[P_limpia(e.d[c.nit]) + '|' + P_limpia(e.d[c.num])];
     if (!f) return 'falta';
@@ -132,7 +147,6 @@
   var DUP_TXT = { falta: ['mal', 'Falta mandar al Panel'], panel: ['pend', 'En el Panel por anular'], anulada: ['ok', 'Anulada: vuelve a subir el RCV'], revisar: ['pend', 'Revisar a mano'] };
 
   /* ── Comparar duplicadas: cada repartidor con sus facturas del mismo importe, cuál está bien y cuál sobra ── */
-  var cerca = function (a, b) { return Math.abs(a - b) <= 0.05; };
   function gruposDup(l, c) {
     var porId = {}, g = {}, fRCV = X.conciliacion._puro.fechaRCV;
     l.forEach(function (x) { if (x.o.i) (porId[x.o.i] = porId[x.o.i] || []).push(x); });
@@ -172,7 +186,7 @@
     var fechaDe = function (v) { return esc(X.fecha(X.conciliacion._puro.fechaRCV(v))); };
     var accion = function (x, g) {
       if (/repetida/i.test(x.o.o || '')) return X.chip('neutro', 'Fila repetida en el Excel: es la misma factura, no se anula');
-      var por = x._par ? 'Repite el importe de la N.º ' + x._par.o.d[c.num] + ' (' + X.semanaCorta(x._par.o.s) + ')' : x._parF ? 'Repite el importe de la N.º ' + (x._parF.numero || 's/n') + ' (' + X.semanaCorta((x._parF.semanas || [])[0] || '') + ')' : 'Su importe no es de ningún pago';
+      var por = x._par ? 'Repite el importe de la N.º ' + x._par.o.d[c.num] + ' (' + X.semanaCorta(x._par.o.s) + ')' : x._parF ? 'Repite el importe de la N.º ' + (x._parF.numero || 's/n') + ' (' + X.semanaCorta((x._parF.semanas || [])[0] || '') + ')' : 'El pago de ese importe ya está cubierto';
       return (g.contax ? X.chip('mal', 'Anular · CONTAX desde el Panel') + (x.dup ? ' ' + X.chip(DUP_TXT[x.dup][0], DUP_TXT[x.dup][1]) : '') : X.chip('mal', 'Rechazar · el repartidor debe anularla')) +
         '<span class="sub">' + esc(por) + '</span>';
     };
@@ -359,9 +373,9 @@
       var sel = '<div class="herr"><select id="rvMes" aria-label="Mes">' + V.lista.map(function (x) { return '<option value="' + esc(x.rcvMes) + '"' + (x.rcvMes === V.mes ? ' selected' : '') + '>' + esc(nombreMes(x.rcvMes)) + ' · ' + entero(x.filasTotal) + ' facturas</option>'; }).join('') + '</select>';
       if (!V.filas) return cab + X.cargaN('Trayendo las facturas del mes', '');
       var l = vista(), b = X.normal(V.buscar);
-      var kpis = '<div class="rejilla r3 mb">' + GRUPOS.map(function (g) {
+      var kpis = '<div class="rejilla r6 mb">' + GRUPOS.map(function (g) {
         var s = suma(g[0] ? l.filter(function (x) { return x.g === g[0]; }) : l);
-        return '<button class="kpi' + (V.filtro === g[0] ? ' activo' : '') + '" data-rf="' + g[0] + '"><small>' + esc(g[1]) + '</small><b class="num">' + entero(s.n) + '</b><em>' + bs(s.t) + ' · CF ' + bs(s.cf) + '</em></button>';
+        return '<button class="kpi mini' + (V.filtro === g[0] ? ' activo' : '') + '" data-rf="' + g[0] + '"><small>' + esc(g[1]) + '</small><b class="num">' + entero(s.n) + '</b><em>' + bs(s.t) + '</em><em>CF ' + bs(s.cf) + '</em></button>';
       }).join('') + '</div>';
       var c = V.doc.cols, lista = l.filter(function (x) {
         if (V.filtro === 'dupCx' ? !x.dup : V.filtro && x.g !== V.filtro) return false;
@@ -371,10 +385,10 @@
       var dups = l.filter(function (x) { return x.dup; }), faltan = dups.filter(function (x) { return x.dup === 'falta'; });
       var gDup = gruposDup(l, c), nDup = gDup.reduce(function (s, g) { return s + g.malas.length; }, 0);
       V.dupFaltan = faltan;
-      var cajaDup = '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>' + (dups.length ? entero(dups.length) + (dups.length === 1 ? ' factura duplicada' : ' facturas duplicadas') + ' de clientes CONTAX · ' + bs(suma(dups).t) : 'Sin facturas duplicadas de clientes CONTAX este mes') + '</b>' +
+      var cajaDup = '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>' + (dups.length ? entero(dups.length) + (dups.length === 1 ? ' factura' : ' facturas') + ' de clientes CONTAX para anular (duplicadas o importes no autorizados) · ' + bs(suma(dups).t) : 'Sin facturas para anular de clientes CONTAX este mes') + '</b>' +
         (dups.length ? 'Las anula nuestro equipo desde Facturación del Panel; al repartidor no se le avisa. Cuando estén anuladas, vuelve a subir el RCV y ya no aparecerán.' +
           '' : '') + (nDup ? '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">' +
-          (dups.length ? '<button class="btn sec" id="rvDupVer">' + ic('buscar') + (V.filtro === 'dupCx' ? 'Ver todas las facturas' : 'Ver las duplicadas CONTAX') + '</button>' : '') +
+          (dups.length ? '<button class="btn sec" id="rvDupVer">' + ic('buscar') + (V.filtro === 'dupCx' ? 'Ver todas las facturas' : 'Ver las de clientes CONTAX') + '</button>' : '') +
           '<button class="btn sec" id="rvDupComp">' + ic('factura') + (V.filtro === 'dupComp' ? 'Ver todas las facturas' : 'Comparar duplicadas (' + entero(gDup.length) + ' repartidores · ' + entero(nDup) + ' sobran)') + '</button>' +
           (ed && faltan.length ? '<button class="btn" id="rvDupPanel">' + ic('check') + 'Mandar ' + entero(faltan.length) + ' al Panel</button>' : '') + '</div>' : '') + '</div></div>';
       var t = X.tabla([
