@@ -100,6 +100,8 @@
   function cruzar(lista, ctx) {
     var facturas = (ctx.facturas || []).filter(function (f) { return f.estado !== 'anulada'; });
     var porAut = {}, porNitNum = {}, porIdNum = {}, pagosDe = {}, idxNit = {}, idxPal = {}, nombres = ctx.nombres || [], nits = ctx.nits || {}, pagadas = ctx.pagadas || {};
+    var gemelos = ctx.gemelos || {}; // mismo repartidor con dos IDs de Yango (mismo celular y nombre)
+    var conGemelos = function (o) { var l = []; o.ids.forEach(function (id) { [String(id)].concat(gemelos[id] || []).forEach(function (j) { if (l.indexOf(j) < 0) l.push(j); }); }); o.ids = l; return o; };
     facturas.forEach(function (f) {
       var a = claveAut(f.autorizacion), n = limpiaNum(f.numero), t = limpiaNum(f.nitEmisor || (f.verificacion && f.verificacion.nit));
       if (a) porAut[a] = f;
@@ -153,8 +155,8 @@
           cnit: (nits[quien] || []).join(', '), contador: contadorDe(quien), abiertos: r === 'coincide' ? '' : textoPagos(lista) }, datosFactura(f));
       };
       var ident = function () {
-        if (link) return { ids: [String(link.id)], por: 'factura' };
-        if (x.nit && idxNit[x.nit]) return { ids: idxNit[x.nit], por: 'nit' };
+        if (link) return conGemelos({ ids: [String(link.id)], por: 'factura' });
+        if (x.nit && idxNit[x.nit]) return conGemelos({ ids: idxNit[x.nit].slice(), por: 'nit' });
         var n = porNombre(x.nom); return { ids: n.ids, por: 'nombre', exactos: n.exactos };
       };
       if (/ANULAD/.test(X.normal(x.est))) return fin('anulada', link && link.estado === 'aprobada' ? 'Estaba aprobada: revísala' : '', null, '', ident().ids[0]);
@@ -237,6 +239,13 @@
       var nit = function (id, v) { id = String(id); v = limpiaNum(v); if (v.length < 5) return; var l = nits[id] = nits[id] || []; if (l.indexOf(v) < 0) l.push(v); };
       var nom = function (id, v) { var k = id + '|' + X.normal(v); if (!v || vistos[k]) return; vistos[k] = 1; nombres.push({ id: String(id), nombre: v }); };
       if (D.repartidores) D.repartidores.forEach(function (x) { nom(x.id, x.nombre); var d = X.padron.dato(x.id); if (d) { nom(x.id, d.nombre); nit(x.id, d.nit); } });
+      // Dos IDs de Yango con el mismo celular y el mismo nombre son la misma persona: el NIT puede estar solo en uno
+      var gemelos = {}, grupos = {};
+      if (D.repartidores) D.repartidores.forEach(function (x) {
+        var cel = String(x.celular || '').replace(/\D/g, ''), k = palabras(x.nombre).sort().join(' ');
+        if (cel.length >= 7 && k) { var g = grupos[cel + '|' + k] = grupos[cel + '|' + k] || []; if (g.indexOf(String(x.id)) < 0) g.push(String(x.id)); }
+      });
+      Object.keys(grupos).forEach(function (g) { var l = grupos[g]; if (l.length > 1) l.forEach(function (id) { gemelos[id] = l.filter(function (j) { return j !== id; }); }); });
       ((D.bdyango && D.bdyango.lista) || []).forEach(function (x) { nom(x.id, x.nombre); nit(x.id, x.nit); });
       if (r[1]) r[1].forEach(function (d) { var p = d.data(), x = D.repartidores && D.repartidores.get(d.id), id = x ? x.id : d.id; nit(id, p.nit); nom(id, p.razonSocial); });
       (D.facturas || []).forEach(function (f) { if (f.estado === 'aprobada' || f.estado === 'recibida') nit(f.id, f.nitEmisor); });
@@ -248,7 +257,7 @@
         else if (limpiaNum(h.nit)) pagadas[limpiaNum(h.nit) + '|' + limpiaNum(h.factura)] = txt; // sin código, solo queda NIT + N.º
       });
       var pagos = X.listaFacturacionDatos().map(function (x) { return { id: x.id, uid: x.r ? x.r.uid : X.idSeguro(x.id), nombre: x.nombre, semana: x.semana, importe: x.importe, tipo: x.tipo, f: x.f }; });
-      return { pagos: pagos, facturas: D.facturas || [], nombres: nombres, nits: nits, pagadas: pagadas, contadorDe: contadorVivo };
+      return { pagos: pagos, facturas: D.facturas || [], nombres: nombres, nits: nits, pagadas: pagadas, contadorDe: contadorVivo, gemelos: gemelos };
     });
   }
 
