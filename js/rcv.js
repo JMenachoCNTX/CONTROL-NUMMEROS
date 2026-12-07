@@ -130,6 +130,72 @@
     return f.estado === 'porAnular' ? 'panel' : f.estado === 'anulada' ? 'anulada' : 'revisar';
   }
   var DUP_TXT = { falta: ['mal', 'Falta mandar al Panel'], panel: ['pend', 'En el Panel por anular'], anulada: ['ok', 'Anulada: vuelve a subir el RCV'], revisar: ['pend', 'Revisar a mano'] };
+
+  /* ── Comparar duplicadas: cada repartidor con sus facturas del mismo importe, cuál está bien y cuál sobra ── */
+  var cerca = function (a, b) { return Math.abs(a - b) <= 0.05; };
+  function gruposDup(l, c) {
+    var porId = {}, g = {}, fRCV = X.conciliacion._puro.fechaRCV;
+    l.forEach(function (x) { if (x.o.i) (porId[x.o.i] = porId[x.o.i] || []).push(x); });
+    l.forEach(function (x) {
+      if (x.o.c !== DUP || !x.o.i) return;
+      var k = g[x.o.i] = g[x.o.i] || { id: x.o.i, nombre: x.o.n, contax: (x.o.k || X.conciliacion._puro.contadorVivo(x.o.i)) === 'CONTAX', malas: [], filas: [], mismo: 0 };
+      k.malas.push(x);
+    });
+    return Object.keys(g).map(function (id) {
+      var k = g[id], vistos = {}, suyas = (porId[id] || []).filter(function (y) { return y.o.c === RIDER; }), sinPar = false;
+      var aprobadas = (D.facturas || []).filter(function (f) { return String(f.id) === id && f.estado === 'aprobada' && (f.semanas || []).length; });
+      var bien = function (y) { if (!vistos[y.k]) { vistos[y.k] = 1; k.filas.push({ t: 'bien', x: y, fecha: fRCV(y.o.d[c.fecha]) }); } };
+      var ctrl = function (f) { if (!vistos['f' + f._id]) { vistos['f' + f._id] = 1; k.filas.push({ t: 'control', f: f, imp: Number(f.importe) || 0, fecha: f.fechaEmision || '' }); } };
+      k.malas.forEach(function (x) {
+        // La que está bien: la del mismo importe que cubre el pago (en este RCV o, si es de otro mes o la emitió CONTAX, en CONTROL)
+        var par = suyas.filter(function (y) { return cerca(y.imp, x.imp); });
+        if (par.length) { par.forEach(bien); x._par = par[0]; k.mismo++; return; }
+        var f = aprobadas.filter(function (f) { return cerca(Number(f.importe) || 0, x.imp); })[0];
+        if (f) { ctrl(f); x._parF = f; k.mismo++; return; }
+        sinPar = true;
+      });
+      if (sinPar) {
+        // Importe que no es de ningún pago: se muestran sus facturas buenas para comparar
+        if (suyas.length) suyas.forEach(bien);
+        else {
+          var ref = fRCV(k.malas[0].o.d[c.fecha]), dist = function (f) { return Math.abs(new Date(f.fechaEmision || 0) - new Date(ref || 0)); };
+          aprobadas.slice().sort(function (a, b) { return dist(a) - dist(b); }).slice(0, 3).forEach(ctrl);
+        }
+      }
+      k.malas.forEach(function (x) { if (!vistos[x.k]) { vistos[x.k] = 1; k.filas.push({ t: 'mal', x: x, fecha: fRCV(x.o.d[c.fecha]) }); } });
+      k.filas.sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)) || (a.t === 'mal') - (b.t === 'mal'); });
+      return k;
+    }).sort(function (a, b) { return String(a.nombre).localeCompare(String(b.nombre)); });
+  }
+  function htmlGrupos(gs, c) {
+    if (!gs.length) return X.vacio('Sin facturas duplicadas', 'Este mes no hay facturas que sobren.');
+    var fechaDe = function (v) { return esc(X.fecha(X.conciliacion._puro.fechaRCV(v))); };
+    var accion = function (x, g) {
+      if (/repetida/i.test(x.o.o || '')) return X.chip('neutro', 'Fila repetida en el Excel: es la misma factura, no se anula');
+      var por = x._par ? 'Repite el importe de la N.º ' + x._par.o.d[c.num] + ' (' + X.semanaCorta(x._par.o.s) + ')' : x._parF ? 'Repite el importe de la N.º ' + (x._parF.numero || 's/n') + ' (' + X.semanaCorta((x._parF.semanas || [])[0] || '') + ')' : 'Su importe no es de ningún pago';
+      return (g.contax ? X.chip('mal', 'Anular · CONTAX desde el Panel') + (x.dup ? ' ' + X.chip(DUP_TXT[x.dup][0], DUP_TXT[x.dup][1]) : '') : X.chip('mal', 'Rechazar · el repartidor debe anularla')) +
+        '<span class="sub">' + esc(por) + '</span>';
+    };
+    return gs.map(function (g) {
+      var nMal = g.malas.length, mismos = {};
+      g.filas.forEach(function (r) { var v = Math.round((r.x ? r.x.imp : r.imp) * 100); mismos[v] = (mismos[v] || 0) + 1; });
+      var max = g.mismo ? Object.keys(mismos).reduce(function (m, k) { return Math.max(m, mismos[k]); }, 0) : 0;
+      var t = X.tabla([
+        { t: '', html: function (r) { return r.t === 'mal' ? '<b style="color:#B54708">✘</b>' : '<b style="color:#235347">✔</b>'; } },
+        { t: 'Factura', html: function (r) { return r.x ? '<b class="num">N.º ' + esc(r.x.o.d[c.num]) + '</b><span class="sub num">' + fechaDe(r.x.o.d[c.fecha]) + ' · NIT ' + esc(r.x.o.d[c.nit]) + '</span>' : '<b class="num">N.º ' + esc(r.f.numero || 's/n') + '</b><span class="sub num">' + esc(X.fecha(r.f.fechaEmision)) + (r.f.nitEmisor ? ' · NIT ' + esc(r.f.nitEmisor) : '') + '</span>'; } },
+        { t: 'Importe', clase: 'monto', html: function (r) { return bs(r.x ? r.x.imp : r.imp); } },
+        { t: 'Autorización', html: function (r) { var a = String(r.x ? r.x.o.d[c.aut] || '' : r.f.autorizacion || ''); return a ? '<span class="num" style="font-size:11px;word-break:break-all;display:inline-block;max-width:240px">' + esc(a) + '</span>' : '<span class="muted">—</span>'; } },
+        { t: 'Semana', html: function (r) { var s = r.x ? r.x.o.s : (r.f.semanas || [])[0]; return r.t === 'mal' ? '<span class="muted">No cubre ningún pago</span>' : esc(X.semanaCorta(s || '')); } },
+        { t: 'Qué hacer', html: function (r) {
+          if (r.t === 'bien') return X.chip('ok', 'Correcta: cubre el pago') + (r.x.p.t ? '<span class="sub">Pago: ' + esc(r.x.p.t) + '</span>' : '');
+          if (r.t === 'control') return X.chip('ok', 'Correcta: cubre el pago') + '<span class="sub">' + (r.f.origen === 'contax' ? 'Emitida por CONTAX' : 'Está en CONTROL') + ', no en este RCV' + (r.f.verificacion ? '' : ' · falta verificar') + '</span>';
+          return accion(r.x, g);
+        } }
+      ], g.filas, { tam: 100, claseFila: function (r) { return r.t === 'mal' ? 'fila-mal' : ''; } });
+      return '<div class="card mb"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div><b>' + esc(g.nombre || 'Sin nombre') + '</b><span class="sub num">ID ' + esc(g.id) + ' · ' + (g.contax ? 'Cliente CONTAX' : 'No es cliente') + '</span></div>' +
+        '<div>' + X.chip('mal', nMal + (nMal === 1 ? ' sobra' : ' sobran')) + (max > 1 ? ' ' + X.chip('neutro', max + ' facturas por el mismo importe') : '') + '</div></div>' + t + '</div>';
+    }).join('');
+  }
   function mandarPanel(l) {
     var c = V.doc.cols, P = X.conciliacion._puro, col = X.dbP.collection('facturas');
     var ops = l.map(function (x) {
@@ -303,10 +369,13 @@
       });
       V.vistaLista = lista;
       var dups = l.filter(function (x) { return x.dup; }), faltan = dups.filter(function (x) { return x.dup === 'falta'; });
+      var gDup = gruposDup(l, c), nDup = gDup.reduce(function (s, g) { return s + g.malas.length; }, 0);
       V.dupFaltan = faltan;
       var cajaDup = '<div class="aviso-caja mb">' + ic('ayuda') + '<div><b>' + (dups.length ? entero(dups.length) + (dups.length === 1 ? ' factura duplicada' : ' facturas duplicadas') + ' de clientes CONTAX · ' + bs(suma(dups).t) : 'Sin facturas duplicadas de clientes CONTAX este mes') + '</b>' +
         (dups.length ? 'Las anula nuestro equipo desde Facturación del Panel; al repartidor no se le avisa. Cuando estén anuladas, vuelve a subir el RCV y ya no aparecerán.' +
-          '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="rvDupVer">' + ic('buscar') + (V.filtro === 'dupCx' ? 'Ver todas las facturas' : 'Ver las duplicadas') + '</button>' +
+          '' : '') + (nDup ? '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">' +
+          (dups.length ? '<button class="btn sec" id="rvDupVer">' + ic('buscar') + (V.filtro === 'dupCx' ? 'Ver todas las facturas' : 'Ver las duplicadas CONTAX') + '</button>' : '') +
+          '<button class="btn sec" id="rvDupComp">' + ic('factura') + (V.filtro === 'dupComp' ? 'Ver todas las facturas' : 'Comparar duplicadas (' + entero(gDup.length) + ' repartidores · ' + entero(nDup) + ' sobran)') + '</button>' +
           (ed && faltan.length ? '<button class="btn" id="rvDupPanel">' + ic('check') + 'Mandar ' + entero(faltan.length) + ' al Panel</button>' : '') + '</div>' : '') + '</div></div>';
       var t = X.tabla([
         { t: 'Fecha', html: function (x) { return '<span class="num">' + esc(X.fecha(X.conciliacion._puro.fechaRCV(x.o.d[c.fecha]))) + '</span>'; } },
@@ -318,6 +387,10 @@
         { t: 'Repartidor', html: function (x) { return x.o.i ? esc(x.o.n) + '<span class="sub num">ID ' + esc(x.o.i) + (x.o.s ? ' · ' + esc(X.semanaCorta(x.o.s)) : '') + '</span>' : '<span class="muted">—</span>'; } }
       ], lista, { clic: ed, tam: 50, pag: V.pag });
       sel += '<div class="buscar">' + ic('buscar') + '<input type="search" id="rvBuscar" placeholder="Buscar por proveedor, repartidor, ID, NIT, N.º o autorización" value="' + esc(V.buscar) + '"></div></div>';
+      if (V.filtro === 'dupComp') {
+        var gv = gDup.filter(function (g) { return !b || (X.normal(g.nombre) + ' ' + g.id + ' ' + g.filas.map(function (r) { return r.x ? r.x.o.d[c.num] + ' ' + r.x.o.d[c.nit] : r.f.numero; }).join(' ')).indexOf(b) >= 0; });
+        return cab + kpis + cajaDup + '<div class="card mb">' + sel + '<p class="muted" style="margin:0"><b>' + entero(gv.length) + ' repartidores con facturas que sobran.</b> ✔ = la factura correcta, la que cubre el pago · ✘ = la que sobra: si es cliente CONTAX la anulamos desde el Panel; si no, se rechaza y el repartidor debe anularla.</p></div>' + htmlGrupos(gv, c);
+      }
       return cab + kpis + cajaDup + '<div class="card">' + sel + '<p class="muted" style="margin:0 0 10px"><b>' + entero(lista.length) + ' facturas · ' + bs(suma(lista).t) + '</b>' + (ed ? ' · toca una factura para corregir su clasificación' : '') + ' · archivo: ' + esc(V.doc.archivo) + '</p>' + t + '</div>';
     },
     despues: function (el) {
@@ -326,6 +399,7 @@
       on('#rvExcel', function () { excel().catch(function (e) { console.error(e); X.aviso('No se pudo generar el Excel.'); }); });
       on('#rvPdf', function () { pdf().catch(function (e) { console.error(e); X.aviso(e.message || 'No se pudo generar el PDF.'); }); });
       on('#rvDupVer', function () { V.filtro = V.filtro === 'dupCx' ? '' : 'dupCx'; V.pag = 0; X.refrescar(); });
+      on('#rvDupComp', function () { V.filtro = V.filtro === 'dupComp' ? '' : 'dupComp'; V.pag = 0; X.refrescar(); });
       on('#rvDupPanel', function () {
         var l = V.dupFaltan || []; if (!l.length) return;
         X.confirmar('Mandar al Panel', 'Se mandan ' + l.length + ' facturas a Facturación del Panel para que el equipo las anule. Al repartidor no se le avisa.', function () { mandarPanel(l); }, 'Mandar');
@@ -337,5 +411,5 @@
       el.querySelectorAll('tr[data-fila]').forEach(function (tr) { tr.addEventListener('click', function () { var x = (V.vistaLista || [])[Number(tr.getAttribute('data-fila'))]; if (x) corregir(x); }); });
     }
   });
-  X.rcv = { _puro: { claseDe: claseDe, rubroDe: rubroDe, columnas: columnas, clasificar: clasificar } };
+  X.rcv = { _puro: { claseDe: claseDe, rubroDe: rubroDe, columnas: columnas, clasificar: clasificar, gruposDup: gruposDup } };
 })();
