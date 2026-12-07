@@ -192,7 +192,7 @@
           return accion(r.x, g);
         } }
       ], g.filas, { tam: 100, claseFila: function (r) { return r.t === 'mal' ? 'fila-mal' : ''; } });
-      return '<div class="card mb"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div><b>' + esc(g.nombre || 'Sin nombre') + '</b><span class="sub num">ID ' + esc(g.id) + ' · ' + (g.contax ? 'Cliente CONTAX' : 'No es cliente') + '</span></div>' +
+      return '<div class="card mb"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div><b>' + esc(g.nombre || 'Sin nombre') + '</b><span class="muted num" style="margin-left:8px">ID ' + esc(g.id) + ' · ' + (g.contax ? 'Cliente CONTAX' : 'No es cliente') + '</span></div>' +
         '<div>' + X.chip('mal', nMal + (nMal === 1 ? ' sobra' : ' sobran')) + (max > 1 ? ' ' + X.chip('neutro', max + ' facturas por el mismo importe') : '') + '</div></div>' + t + '</div>';
     }).join('');
   }
