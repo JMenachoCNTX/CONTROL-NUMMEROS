@@ -368,6 +368,7 @@
   function resumenPlazoLpz() {
     if (!X.plazoLpzDatos || !D.hist) return null;
     var l = X.plazoLpzDatos(), r = { plazo: { n: 0, t: 0 }, sinFac: { n: 0, t: 0 }, ret: { n: 0, t: 0 }, lista: l };
+    l = l.filter(function (x) { return !x.pz.conNit; }); r.lista = l;   // v109 · los que ya facturan no tienen plazo
     l.forEach(function (x) {
       if (x.pz.vigente) { r.plazo.n++; r.plazo.t += x.excT; return; }
       if (x.sin.length) { r.sinFac.n++; r.sinFac.t += x.sinT; }

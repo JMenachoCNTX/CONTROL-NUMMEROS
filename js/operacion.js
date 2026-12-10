@@ -73,7 +73,7 @@
     // v2.4.95: «Clientes CONTAX» = los que pagaron el mes en que se cargó esa semana (la misma regla de la lista de facturación),
     // también un dado de baja que pagó; un activo sin pago de ese mes ya no entra (CONTAX no le emite la factura).
     if (e.grupo === 'contax' || e.grupo === 'contaxAuto') { if (!X.coberturaDe(r, p.semana, X.mesCarga ? X.mesCarga(p.creado) : '').ok) return false; }
-    else if (e.grupo === 'lpzPlazo') { if (ciudadDe(r, p) !== 'LPZ') return false; var pz = plazoLPZ(r.id); if (!pz || !pz.vigente) return false; }
+    else if (e.grupo === 'lpzPlazo') { if (ciudadDe(r, p) !== 'LPZ') return false; var pz = plazoLPZ(r.id); if (!pz || !pz.vigente || pz.conNit) return false; }
     else if (ciudadDe(r, p) !== e.grupo) return false;
     // v108 · Las automáticas solo cubren semanas cargadas antes del último corte (jueves 18:00): antes se da tiempo de emitir
     if (GRUPO_AUTO[e.grupo] && !antesDelCorte(p)) return false;
@@ -93,13 +93,21 @@
     }
     return PP.mapa[String(id == null ? '' : id).trim()] || '';
   }
+  /* v109 · ¿Ya emitió facturas? (algún pago del historial con factura): entonces tiene NIT y no le corre el plazo */
+  var YF = { hist: null, ids: {} };
+  function yaFactura(id) {
+    if (!D.hist) return false;
+    if (YF.hist !== D.hist) { YF.hist = D.hist; YF.ids = {}; D.hist.forEach(function (h) { if (h.importe > 0 && !h.sinFactura && String(h.factura || '').trim()) YF.ids[String(h.id).trim()] = 1; }); }
+    return !!YF.ids[String(id == null ? '' : id).trim()];
+  }
   function plazoLPZ(id) {
     var pp = primerPago(id);
     if (pp === undefined) return null;
-    if (!pp) return { primer: '', vence: '', dias: PLAZO_LPZ, vigente: true, empezo: false };
+    var conNit = yaFactura(id);
+    if (!pp) return { primer: '', vence: '', dias: PLAZO_LPZ, vigente: true, empezo: false, conNit: conNit };
     var d = X.aFecha(pp); d.setDate(d.getDate() + PLAZO_LPZ);
     var vence = isoDe(d), dias = Math.round((X.aFecha(vence) - X.aFecha(X.hoyISO())) / 864e5);
-    return { primer: pp, vence: vence, dias: dias, vigente: dias >= 0, empezo: true };
+    return { primer: pp, vence: vence, dias: dias, vigente: dias >= 0, empezo: true, conNit: conNit };
   }
   /* Texto corto del tipo de excepción (planilla, Detalle y PDF) */
   function etiquetaExcepcion(ex, r) {
