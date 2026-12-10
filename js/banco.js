@@ -322,7 +322,9 @@
           id: String(e.r.id), nombre: e.r.nombre || c.nombre, titular: c.nombre, importe: X.redondear(s.p.importe), semana: s.p.semana, sem: semBanco(s.p.semana, s.p._orden),
           rango: s.p.rango || '', ciudad: s.p.ciudad || e.r.ciudad || '', doc: s.p._doc || '', uid: e.r.uid,
           factura: f ? { numero: String(f.numero || ''), fecha: f.fechaEmision || '', nit: String(f.nitEmisor || ''), autorizacion: String(f.autorizacion || f.cuf || '') } : null,
-          excepcion: s.estado === 'excepcion', contax: s.estado === 'contax'
+          excepcion: s.estado === 'excepcion', contax: s.estado === 'contax',
+          // v108 · qué excepción lo habilitó (CONTAX gestionando facturas, La Paz plazo NIT…)
+          exTipo: s.estado === 'excepcion' && X.etiquetaExcepcion ? X.etiquetaExcepcion(s.ex, e.r) : ''
         });
       });
     });
@@ -355,7 +357,25 @@
   }
 
   /* ══════════ DETALLE DE PAGOS (Excel, mismo formato que el que se manda a Milthagor) ══════════ */
-  function estadoLinea(l) { return l.excepcion ? 'Habilitado Exception' : 'Habilitado ✅'; }
+  function estadoLinea(l) { return l.excepcion ? 'Habilitado Exception' + (l.exTipo ? ' · ' + l.exTipo : '') : 'Habilitado ✅'; }
+  /* v108 · Excepciones de esta planilla agrupadas por tipo (el «vence» de La Paz no cuenta para agrupar) */
+  function excepcionesPorTipo(lineas) {
+    var o = {};
+    (lineas || []).forEach(function (l) { if (!l.excepcion) return; var k = String(l.exTipo || 'Sin detalle').replace(/\s*\(vence.*\)$/, ''); o[k] = o[k] || { tipo: k, n: 0, t: 0 }; o[k].n++; o[k].t += l.importe; });
+    return Object.keys(o).map(function (k) { o[k].t = X.redondear(o[k].t); return o[k]; }).sort(function (a, b) { return b.t - a.t; });
+  }
+  /* v108 · Resumen del plazo NIT de La Paz (hoy) */
+  function resumenPlazoLpz() {
+    if (!X.plazoLpzDatos || !D.hist) return null;
+    var l = X.plazoLpzDatos(), r = { plazo: { n: 0, t: 0 }, sinFac: { n: 0, t: 0 }, ret: { n: 0, t: 0 }, lista: l };
+    l.forEach(function (x) {
+      if (x.pz.vigente) { r.plazo.n++; r.plazo.t += x.excT; return; }
+      if (x.sin.length) { r.sinFac.n++; r.sinFac.t += x.sinT; }
+      if (x.ret.length) { r.ret.n++; r.ret.t += x.retT; }
+    });
+    ['plazo', 'sinFac', 'ret'].forEach(function (k) { r[k].t = X.redondear(r[k].t); });
+    return r;
+  }
   function facturaCols(l) {
     var f = l.factura;
     return f ? [numOTexto(f.numero), fechaCortaISO(f.fecha) || f.fecha || '', numOTexto(f.nit), f.autorizacion || ''] : ['', '', '', ''];
@@ -373,7 +393,7 @@
     lineas.forEach(function (l) { suma(porSem, l.sem, l.importe); suma(ciudades, CIUDAD_CORTA[l.ciudad] || '', l.importe); });
     var semanas = Object.keys(porSem).sort(function (a, b) { return (P.anioDe(a) * 100 + P.numSemana(a)) - (P.anioDe(b) * 100 + P.numSemana(b)); })
       .map(function (k) { return { sem: k, n: porSem[k].n, t: X.redondear(porSem[k].t) }; });
-    var r = { principal: principal, semanas: semanas, ciudades: ciudades, planilla: null };
+    var r = { principal: principal, semanas: semanas, ciudades: ciudades, planilla: null, excepciones: excepcionesPorTipo(lineas), plazoLpz: resumenPlazoLpz() };
     // Toda la semana principal, por ciudad: lo que se paga y lo que queda retenido
     if (X.semanas.modoControl() && D.semanas && principal) {
       var enPlanilla = {}; lineas.forEach(function (l) { enPlanilla[l.doc] = l; });
@@ -474,6 +494,25 @@
       pagos.push(fila.concat(bloque[i] || ['', '', '']));
     }
     hojas.push({ nombre: 'Pagos ' + titulo, columnas: 14, importe: 6, estado: 12, resumen: true, filas: pagos });
+    // v108 · Excepciones por tipo y plazo NIT de La Paz
+    var exL = lineas.filter(function (l) { return l.excepcion; });
+    if (exL.length) hojas.push({ nombre: 'Excepciones', importe: 5, filas: [['ID del mensajero', 'Nombre completo', 'Ciudad', 'Semana', 'Rango (Días)', 'Importe', 'Tipo de excepción', 'Primer pago', 'Vence plazo NIT']].concat(exL.map(function (l) {
+      var pz = /La Paz/.test(l.exTipo || '') && X.plazoLPZ ? X.plazoLPZ(l.id) : null;
+      return [numOTexto(l.id), l.nombre, CIUDAD_CORTA[l.ciudad] || '', l.sem, l.rango || '', l.importe, l.exTipo || 'Sin detalle', pz && pz.primer ? X.fecha(pz.primer) : '', pz && pz.vence ? X.fecha(pz.vence) : ''];
+    })).concat([['TOTAL EXCEPCIONES', '', '', '', '', X.redondear(exL.reduce(function (t, l) { return t + l.importe; }, 0)), '', '', '']]) });
+    var pzR = R.plazoLpz;
+    if (pzR && pzR.lista.length) {
+      var dias = function (pz) { return pz.vigente ? 'Quedan ' + pz.dias + ' días' : 'Vencido hace ' + (-pz.dias) + ' días'; };
+      hojas.push({ nombre: 'La Paz plazo NIT', importe: 6, filas: [['ID del mensajero', 'Nombre completo', 'Primer pago', 'Vence', 'Plazo', 'Situación', 'Importe', 'Semanas']].concat([].concat.apply([], pzR.lista.map(function (x) {
+        var b = [numOTexto(x.id), x.nombre, X.fecha(x.pz.primer), X.fecha(x.pz.vence), dias(x.pz)], f = [];
+        if (x.pz.vigente) f.push(b.concat(['En plazo · habilitado sin factura', x.excT, x.exc.map(function (s) { return s.p.semana; }).join(', ')]));
+        else {
+          if (x.sin.length) f.push(b.concat(['Vencido · pagos sin factura por regularizar', x.sinT, x.sin.map(function (s) { return s.semana; }).join(', ')]));
+          if (x.ret.length) f.push(b.concat(['Vencido · pagos retenidos', x.retT, x.ret.map(function (s) { return s.p.semana; }).join(', ')]));
+        }
+        return f;
+      }))) });
+    }
     if ((p.retenidosDet || []).length) hojas.push({ nombre: 'Retenidos', importe: 2, filas: [['ID del mensajero', 'Nombre completo', 'Importe retenido', 'Motivo']].concat(p.retenidosDet.map(function (r) { return [numOTexto(r.id), r.nombre, r.importe, r.motivo]; })) });
     if ((p.sinCuenta || []).length) hojas.push({ nombre: 'Sin cuenta bancaria', importe: 3, filas: [['ID del mensajero', 'Nombre completo', 'Ciudad', 'Importe', 'Semanas', 'Motivo']].concat(p.sinCuenta.map(function (r) {
       return [numOTexto(r.id), r.nombre, (X.semanas && X.semanas.CIUDADES[String(r.ciudad || '').toUpperCase()]) || r.ciudad || '', r.importe, r.detalle ? r.detalle.map(function (d) { return d.semana + ' (' + bs(d.importe) + ')'; }).join(', ') : (r.semanas || []).join(', '), r.motivo || ''];

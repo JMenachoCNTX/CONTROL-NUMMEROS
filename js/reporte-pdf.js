@@ -215,6 +215,22 @@
         ordenCiudades(pl.ciudades).map(function (k) { var c = pl.ciudades[k]; return ['PLANILLA ' + (k || 'SIN CIUDAD'), entero(c.n), bs(c.t), bs(c.ret)]; })
           .concat([['TOTAL PLANILLA', entero(pl.n), bs(pl.t), bs(totRet)]]), true);
     }
+    // v108 · Excepciones por tipo y plazo NIT de La Paz
+    if ((R.excepciones || []).length) {
+      var tEx = X.redondear(R.excepciones.reduce(function (s, e) { return s + e.t; }, 0)), nEx = R.excepciones.reduce(function (s, e) { return s + e.n; }, 0);
+      seccion('Pagos habilitados por excepción', 'Se pagan sin factura verificada. Por tipo de excepción.', 20);
+      tabla([{ t: 'Tipo de excepción', w: 100 }, { t: 'Cant', w: 28, der: true }, { t: 'Importe', w: UTIL - 128, der: true }],
+        R.excepciones.map(function (e) { return [e.tipo, entero(e.n), bs(e.t)]; }).concat([['TOTAL EXCEPCIONES', entero(nEx), bs(tEx)]]), true);
+    }
+    if (R.plazoLpz && R.plazoLpz.lista.length) {
+      var P = R.plazoLpz;
+      seccion('La Paz · plazo NIT (' + X.PLAZO_LPZ + ' días desde el primer pago)', 'Situación de hoy de los repartidores de La Paz que ya recibieron su primer pago.', 20);
+      tabla([{ t: 'Situación', w: 100 }, { t: 'Repartidores', w: 28, der: true }, { t: 'Importe', w: UTIL - 128, der: true }], [
+        ['En plazo · habilitados sin factura', entero(P.plazo.n), bs(P.plazo.t)],
+        ['Vencidos · pagos sin factura por regularizar', entero(P.sinFac.n), bs(P.sinFac.t)],
+        ['Vencidos · pagos retenidos', entero(P.ret.n), bs(P.ret.t)]
+      ]);
+    }
     if (ret.length) {
       var mo = motivos(ret);
       seccion('Motivos de retención', entero(ret.length) + ' repartidores retenidos. Cada uno puede tener varias semanas con motivos distintos.', 20);

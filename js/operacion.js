@@ -72,9 +72,43 @@
   function cubreGrupo(e, r, p) {
     // v2.4.95: «Clientes CONTAX» = los que pagaron el mes en que se cargó esa semana (la misma regla de la lista de facturación),
     // también un dado de baja que pagó; un activo sin pago de ese mes ya no entra (CONTAX no le emite la factura).
-    if (e.grupo === 'contax') { if (!X.coberturaDe(r, p.semana, X.mesCarga ? X.mesCarga(p.creado) : '').ok) return false; }
+    if (e.grupo === 'contax' || e.grupo === 'contaxAuto') { if (!X.coberturaDe(r, p.semana, X.mesCarga ? X.mesCarga(p.creado) : '').ok) return false; }
+    else if (e.grupo === 'lpzPlazo') { if (ciudadDe(r, p) !== 'LPZ') return false; var pz = plazoLPZ(r.id); if (!pz || !pz.vigente) return false; }
     else if (ciudadDe(r, p) !== e.grupo) return false;
+    // v108 · Las automáticas solo cubren semanas cargadas antes del último corte (jueves 18:00): antes se da tiempo de emitir
+    if (GRUPO_AUTO[e.grupo] && !antesDelCorte(p)) return false;
     return cubreSemana(e, p);
+  }
+  /* v108 · Excepciones automáticas (una sola regla fija cada una, no se borran cada semana) */
+  var GRUPO_AUTO = { contaxAuto: 1, lpzPlazo: 1 };
+  function antesDelCorte(p) { var c = X.aFecha(p.creado); return !c || c.getTime() <= ultimoCorte(); }
+  /* v108 · La Paz: 30 días desde su primer pago para abrir su NIT. Sin pagos aún = el plazo no empezó. */
+  var PLAZO_LPZ = 30, PP = { hist: null, mapa: {} };
+  function isoDe(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function primerPago(id) {
+    if (!D.hist) return undefined;   // el historial no cargó: no se sabe
+    if (PP.hist !== D.hist) {
+      PP.hist = D.hist; PP.mapa = {};
+      D.hist.forEach(function (h) { var d = X.aFecha(h.fecha), k = String(h.id).trim(); if (!d || !(h.importe > 0)) return; var f = isoDe(d); if (!PP.mapa[k] || f < PP.mapa[k]) PP.mapa[k] = f; });
+    }
+    return PP.mapa[String(id == null ? '' : id).trim()] || '';
+  }
+  function plazoLPZ(id) {
+    var pp = primerPago(id);
+    if (pp === undefined) return null;
+    if (!pp) return { primer: '', vence: '', dias: PLAZO_LPZ, vigente: true, empezo: false };
+    var d = X.aFecha(pp); d.setDate(d.getDate() + PLAZO_LPZ);
+    var vence = isoDe(d), dias = Math.round((X.aFecha(vence) - X.aFecha(X.hoyISO())) / 864e5);
+    return { primer: pp, vence: vence, dias: dias, vigente: dias >= 0, empezo: true };
+  }
+  /* Texto corto del tipo de excepción (planilla, Detalle y PDF) */
+  function etiquetaExcepcion(ex, r) {
+    if (!ex) return '';
+    if (ex.grupo === 'contaxAuto') return 'CONTAX gestionando facturas';
+    if (ex.grupo === 'lpzPlazo') { var pz = r && plazoLPZ(r.id); return 'La Paz plazo NIT' + (pz && pz.vence ? ' (vence ' + X.fecha(pz.vence) + ')' : ''); }
+    if (ex.grupo === 'contax') return 'Clientes CONTAX';
+    if (ex.grupo) return 'Grupo ' + nombreCiudad(ex.grupo);
+    return ex.tipo === 'contax' ? 'Individual · CONTAX' : 'Individual';
   }
   /* Las semanas antiguas no guardan ciudad: se completa con BDYango o la base propia */
   var CB = { lista: null, mapa: {} };
@@ -1265,6 +1299,6 @@
     });
   }
 
-  X.ciudadDe = ciudadDe; X.evaluar = evaluar; X.cubreGrupo = cubreGrupo; X.ordenSemana = ordenSemana; X.semanaCorta = semanaCorta; X.lista = lista;
+  X.ciudadDe = ciudadDe; X.evaluar = evaluar; X.cubreGrupo = cubreGrupo; X.plazoLPZ = plazoLPZ; X.primerPago = primerPago; X.etiquetaExcepcion = etiquetaExcepcion; X.PLAZO_LPZ = PLAZO_LPZ; X.pagosSinFactura = pagosSinFactura; X.ordenSemana = ordenSemana; X.semanaCorta = semanaCorta; X.lista = lista;
   X.detalleRepartidor = detalleRepartidor; X.accesosCliente = accesosCliente; X.debounce = debounce; X.setFoco = setFoco; X.corte = corte; X.ultimoCorte = ultimoCorte; X.facturaTarde = facturaTarde; X.emitidaATiempo = emitidaATiempo; X.buscaRepartidor = buscaRepartidor; X.celularDe = celularDe; X.ciudadRep = ciudadRep; X.celdaCiudad = celdaCiudad; X.selCiudad = selCiudad; X.deCiudad = deCiudad; X.nombreCiudad = nombreCiudad;
 })();

@@ -438,8 +438,15 @@
   }, true);
 
   /* Excepción por grupo: un solo registro para todos los clientes CONTAX o todo La Paz. No cubre facturas observadas. */
-  var GRUPOS = { contax: 'Clientes CONTAX (que pagaron ese mes)', LPZ: 'La Paz' };
+  var GRUPOS = { contaxAuto: 'Excepciones Contax, Gestionando Facturas', lpzPlazo: 'La Paz · plazo NIT 30 días', contax: 'Clientes CONTAX (que pagaron ese mes)', LPZ: 'La Paz' };
+  /* v108 · Automáticas: cubren todas las semanas, pero cada una recién desde el jueves 18:00 siguiente a su carga */
+  var AUTO_TXT = {
+    contaxAuto: 'Automática: cada jueves a las 18:00, los clientes CONTAX que aún no tienen su factura emitida quedan habilitados. Antes del corte no se liberan.',
+    lpzPlazo: 'Automática: cada jueves a las 18:00 habilita a los de La Paz sin factura que están dentro de los ' + X.PLAZO_LPZ + ' días desde su primer pago. Pasado el plazo, sus pagos quedan retenidos (ver «La Paz · plazo NIT»).'
+  };
+  var MOTIVO_AUTO = { contaxAuto: 'Excepciones Contax, Gestionando Facturas', lpzPlazo: 'La Paz: plazo de ' + X.PLAZO_LPZ + ' días para abrir su NIT' };
   function semanaGrupo(e) {
+    if (AUTO_TXT[e.grupo]) return 'Automática · cada jueves 18:00';
     if (!e.semana || e.semana === '*') return 'Todas, también las próximas';
     return X.semanaCorta(e.semana) + (e.yAnteriores ? ' y anteriores' : '');
   }
@@ -467,11 +474,12 @@
     var sem = {};
     X.lista().forEach(function (r) { (r.pendientes || []).forEach(function (p) { sem[p.semana] = 1; }); });
     var semanas = Object.keys(sem).sort(function (a, b) { return X.ordenSemana(b) - X.ordenSemana(a); });
-    var e = Object.assign({ grupo: 'contax', semana: semanas[0] || '*', yAnteriores: true, motivo: '', hasta: '', activa: true }, base || {});
+    var e = Object.assign({ grupo: 'contaxAuto', semana: semanas[0] || '*', yAnteriores: true, motivo: '', hasta: '', activa: true }, base || {});
     if (e.semana !== '*' && semanas.indexOf(e.semana) < 0) semanas.unshift(e.semana);
     var html = '<form class="fm" novalidate>' +
       '<div class="fila"><label for="gGrupo">¿A quién?</label><select id="gGrupo">' + Object.keys(GRUPOS).map(function (k) { return '<option value="' + k + '"' + (k === e.grupo ? ' selected' : '') + '>' + GRUPOS[k] + '</option>'; }).join('') + '</select></div>' +
-      '<div class="fila"><label for="gSem">¿Qué semana?</label><select id="gSem">' + semanas.map(function (s) { return '<option value="' + esc(s) + '"' + (s === e.semana ? ' selected' : '') + '>' + esc(X.semanaCorta(s)) + '</option>'; }).join('') + '<option value="*"' + (e.semana === '*' ? ' selected' : '') + '>Todas, también las próximas</option></select></div>' +
+      '<p class="muted mb" id="gAuto"></p>' +
+      '<div class="fila" id="gSemFila"><label for="gSem">¿Qué semana?</label><select id="gSem">' + semanas.map(function (s) { return '<option value="' + esc(s) + '"' + (s === e.semana ? ' selected' : '') + '>' + esc(X.semanaCorta(s)) + '</option>'; }).join('') + '<option value="*"' + (e.semana === '*' ? ' selected' : '') + '>Todas, también las próximas</option></select></div>' +
       '<div class="fila" id="gAntFila"><label class="interruptor"><input type="checkbox" id="gAnt"' + (e.yAnteriores ? ' checked' : '') + '>Incluir también sus semanas anteriores pendientes</label></div>' +
       '<div class="fila"><label for="gMot">Motivo</label><textarea id="gMot" rows="2" maxlength="300">' + esc(e.motivo) + '</textarea></div>' +
       '<div class="fila"><label for="gHasta">Vence el (opcional)</label><input id="gHasta" type="date" value="' + esc(e.hasta) + '"></div>' +
@@ -479,10 +487,13 @@
     X.ventana(e._id ? 'Editar excepción por grupo' : 'Excepción por grupo', 'Se aplica solo a los del grupo que no están habilitados. Quien ya tiene su factura verificada no figura con excepción. Las facturas observadas no se liberan.', html,
       '<button class="btn sec" data-cerrar>Cancelar</button><button class="btn" data-guardar>' + (e._id ? 'Guardar' : 'Crear excepción') + '</button>', function (el, cerrar) {
         var q = function (s) { return el.querySelector(s); }, err = q('[data-err]'), btn = q('[data-guardar]');
-        var leer = function () { var s = q('#gSem').value; return { grupo: q('#gGrupo').value, semana: s, yAnteriores: s !== '*' && q('#gAnt').checked }; };
+        var leer = function () { var g = q('#gGrupo').value, s = AUTO_TXT[g] ? '*' : q('#gSem').value; return { grupo: g, semana: s, yAnteriores: s !== '*' && q('#gAnt').checked }; };
+        var motAnt = '';
         var pintar = function () {
-          var v = leer(), n = impactoGrupo(v, e._id ? e : null);
-          q('#gAntFila').hidden = v.semana === '*';
+          var v = leer(), n = impactoGrupo(v, e._id ? e : null), auto = !!AUTO_TXT[v.grupo];
+          q('#gAntFila').hidden = v.semana === '*'; q('#gSemFila').hidden = auto;
+          q('#gAuto').hidden = !auto; q('#gAuto').textContent = AUTO_TXT[v.grupo] || '';
+          var m = q('#gMot'); if (auto && (!m.value.trim() || m.value === motAnt)) { m.value = MOTIVO_AUTO[v.grupo]; motAnt = m.value; }
           q('#gImpacto').innerHTML = '<div class="aviso-caja">' + ic('excepcion') + '<div><b>Se habilitan ' + entero(n.pagos) + ' pagos de ' + entero(n.repartidores) + ' repartidores · ' + X.bs(n.monto) + '</b>' +
             'Quedan listos para pagar: ' + entero(n.listos) + ' repartidores · ' + X.bs(n.montoListos) + '.' +
             (n.repartidores > n.listos ? ' Los demás aún tienen otra semana pendiente.' : '') +
@@ -495,7 +506,7 @@
           var v = leer(), motivo = q('#gMot').value.trim();
           if (!motivo) { err.textContent = 'Falta: Motivo'; return; }
           var id = e._id || X.nuevoId();
-          var d = { grupo: v.grupo, idYango: '', nombre: GRUPOS[v.grupo], semana: v.semana, yAnteriores: v.yAnteriores, tipo: v.grupo === 'contax' ? 'contax' : 'habilitar', motivo: motivo, hasta: q('#gHasta').value, activa: e.activa !== false, quien: S.usuario.email, actualizado: X.servidor() };
+          var d = { grupo: v.grupo, idYango: '', nombre: GRUPOS[v.grupo], semana: v.semana, yAnteriores: v.yAnteriores, tipo: v.grupo === 'contax' || v.grupo === 'contaxAuto' ? 'contax' : 'habilitar', motivo: motivo, hasta: q('#gHasta').value, activa: e.activa !== false, quien: S.usuario.email, actualizado: X.servidor() };
           if (!e._id) { d.creado = X.servidor(); d.creadoPor = S.usuario.email; }
           btn.disabled = true;
           X.dbC.collection('excepciones').doc(id).set(d, { merge: true }).then(function () {
@@ -510,7 +521,7 @@
   }
   var EX = { buscar: '', efecto: '', ciudad: '' };
   /* 2.4.98 · Ciudad de una excepción: la del repartidor; por grupo «La Paz» = LPZ; «Clientes CONTAX» = todas las ciudades */
-  function ciudadEx(e) { return e.grupo ? (e.grupo === 'contax' ? '*' : e.grupo) : (X.ciudadRep(e.idYango) || ''); }
+  function ciudadEx(e) { return e.grupo ? (e.grupo === 'contax' || e.grupo === 'contaxAuto' ? '*' : e.grupo === 'lpzPlazo' ? 'LPZ' : e.grupo) : (X.ciudadRep(e.idYango) || ''); }
   /* Qué hace hoy cada excepción: cuántos pagos pendientes libera de verdad.
      usa[id] = pagos que libera; ya[id] = pagos que cubre pero ya tenían su factura (no hacía falta). */
   function efectoExcepciones(l) {
