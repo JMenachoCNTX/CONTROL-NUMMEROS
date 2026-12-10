@@ -533,6 +533,13 @@
         '<div class="rejilla r4 mb">' +
           '<button ' + kpiP('todos') + '><small>Total pendiente</small><b class="num">' + bs(tot(ev, 'total')) + '</b><em>' + entero(nSem(ev)) + ' pagos · ' + entero(ev.length) + ' repartidores</em></button>' +
           '<button ' + kpiP('listos') + '><small>Listos para pagar</small><b class="num">' + bs(tot(listos, 'totalPagar')) + '</b><em>' + entero(nSem(listos)) + ' pagos · ' + entero(listos.length) + ' repartidores</em></button>' +
+          // v110 · Lo que de verdad sale en la planilla del banco: los listos menos los que no tienen cuenta bancaria completa
+          (function () {
+            if (!X.banco || !D.cuentas) return '<div class="kpi"><small>Sale en la planilla del banco</small><b class="num">…</b><em>cargando cuentas bancarias</em></div>';
+            var a = X.banco.armar(listos), sc = X.redondear(a.sinCuenta.reduce(function (t, x) { return t + (Number(x.importe) || 0); }, 0));
+            return '<div class="kpi"><small>Sale en la planilla del banco</small><b class="num">' + bs(a.total) + '</b><em>' + entero(a.lineas.length) + ' pagos · ' + entero(a.pagan.length) + ' repartidores</em>' +
+              (a.sinCuenta.length ? '<em>' + entero(a.sinCuenta.length) + ' sin cuenta bancaria quedan fuera: ' + bs(sc) + '</em>' : '<em>todos tienen cuenta bancaria</em>') + '</div>';
+          })() +
           '<button ' + kpiP('retenidos', ' alerta') + '><small>Retenidos</small><b class="num">' + bs(tot(ret, 'total')) + '</b><em>' + entero(nSem(ret)) + ' pagos · ' + entero(ret.length) + ' repartidores</em></button>' +
           '<div class="kpi"><small>Corte</small><b class="num">' + esc(corte().texto) + '</b><em>' + esc(corte().dia) + ' · 18:00</em></div>' +
         '</div>' +
