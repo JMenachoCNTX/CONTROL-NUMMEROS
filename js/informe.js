@@ -52,7 +52,14 @@
       poliza: r ? !!r.poliza : false, estadoYango: by.estadoYango || '',
       habilitado: r ? r.habilitado !== false : true,
       retenido: ev ? !ev.listo : false, faltaFactura: falta,
-      contador: cli ? 'CONTAX' : 'OTRO'
+      // v113: CONTAX solo si CONTAX emite (cliente con el mes pagado, igual que la Lista de facturación); cliente sin pago de ese mes = SINPAGO
+      contador: (function () {
+        if (!cli) return 'OTRO';
+        var p = r && ((r.pendientes || [])[(r.pendientes || []).length - 1]);
+        if (!p || !X.coberturaDe) return 'CONTAX';
+        var c = X.coberturaDe(r, p.semana, X.mesCarga ? X.mesCarga(p.creado) : '');
+        return c.ok ? 'CONTAX' : 'SINPAGO';
+      })()
     };
   }
   /* ══════════ ESTADO INTERNO (informe CONTAX): la semana de pago en palabras claras ══════════ */
@@ -61,6 +68,7 @@
   // Orden (año*100 + semana) de un pago del historial, a partir de su fecha de pago
   function ordenHist(h) {
     var n = nSem(h.semana), f = X.aFecha(h.fecha); if (!n) return 0;
+    var g = String(h.semana || '').match(/(20\d\d)/); if (g) return Number(g[1]) * 100 + n;   // v113: «SEM50G2025» pagada en nov-2026 es de 2025
     if (!f) return n; var w = semIso(f); return (n > w.n + 5 ? w.anio - 1 : w.anio) * 100 + n;
   }
   var FACT_TXT = {
@@ -75,9 +83,11 @@
     (D.semanas || []).forEach(function (s) { if ((s.orden || 0) > ordPago) ordPago = s.orden; });
     (D.hist || []).forEach(function (h) { var o = ordenHist(h); if (o > ordPago && o <= hoy.anio * 100 + hoy.n) ordPago = o; });
     var nPago = ordPago % 100, res = { semActual: hoy.n, semPago: nPago, ultHab: 0, importe: null };
-    // Última semana habilitada (con importe): pendientes, enviadas a pagar y pagadas
-    var ult = 0, mira = function (o) { if (o > ult) ult = o; };
-    if (r) (r.pendientes || []).concat(r.enPlanilla || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) mira(p._orden || 0); });
+    // Última semana habilitada para el pago: pagadas, enviadas a pagar y pendientes ya habilitadas (factura verificada, emitida por CONTAX o excepción).
+    // v113: una pendiente retenida (sin factura) no cuenta.
+    var ult = 0, mira = function (o) { if (o > ult) ult = o; }, OKS = { lista: 1, contax: 1, excepcion: 1 };
+    if (r) (r.enPlanilla || []).forEach(function (p) { if ((Number(p.importe) || 0) > 0) mira(p._orden || 0); });
+    if (r && d.ev) d.ev.semanas.forEach(function (x) { if (OKS[x.estado] && (Number(x.p.importe) || 0) > 0) mira(x.p._orden || 0); });
     d.hist.forEach(function (h) { if (h.importe > 0) mira(ordenHist(h)); });
     res.ultHab = ult % 100;
     var de = function (l) { return (l || []).filter(function (p) { return (p._orden || 0) === ordPago; })[0]; };
@@ -127,7 +137,7 @@
     var otras = r ? (r.pendientes || []).filter(function (p) { return p !== pend; }) : [];
     res.otras = otras.length ? t('mal', entero(otras.length) + ' semana' + (otras.length > 1 ? 's' : '') + ' pendiente' + (otras.length > 1 ? 's' : '') + ' (' + otras.map(function (p) { return 'Sem ' + nSem(p.semana); }).join(', ') + ') · ' + bs(otras.reduce(function (a, p) { return a + (Number(p.importe) || 0); }, 0))) : t('ok', 'Ninguna');
     res.poliza = d.poliza ? t('ok', 'Enviada') : t('mal', 'No enviada');
-    res.contax = d.contador === 'CONTAX' ? t('contax', 'Cliente CONTAX: CONTAX emite su factura') : t('neutro', '—');
+    res.contax = d.contador === 'CONTAX' ? t('contax', 'Cliente CONTAX: CONTAX emite su factura') : d.contador === 'SINPAGO' ? t('pend', 'Cliente CONTAX sin pago de ese mes: la factura la trae el repartidor') : t('neutro', 'Otro contador');
     return res;
   }
   /* Infografía de pasos con el estilo de la marca NUMMEROS (pantalla y PDF interno) */
@@ -275,7 +285,7 @@
         '<div><b>Razón social</b><span>' + esc(d.razon || '—') + '</span></div><div><b>NIT</b><span>' + esc(d.nit || '—') + '</span></div><div><b>Teléfono</b><span>' + esc(d.telefono || '—') + '</span></div>' +
         '<div><b>Ciudad</b><span>' + esc(d.ciudad || '—') + '</span></div><div><b>Correo</b><span>' + esc(d.correo || '—') + '</span></div><div><b>Banco</b><span>' + esc(d.banco || '—') + '</span></div><div><b>N.º de cuenta</b><span>' + esc(d.cuenta || '—') + '</span></div>' +
         '<div><b>Retención Yango</b>' + est(d.habilitado, 'Habilitado', 'No habilitado') + '</div><div><b>Retención MTG</b>' + est(!d.retenido, 'Sin retención', 'Retención') + '</div><div><b>Facturación MTG</b>' + est(!d.faltaFactura, 'En orden', 'Falta factura') + '</div>' +
-        '<div><b>Póliza de seguro</b>' + est(d.poliza, 'Registrada', 'No registrada') + '</div><div><b>Estado en Yango</b><span>' + esc(d.estadoYango || '—') + '</span></div><div><b>Contador</b><span>' + esc(d.contador) + '</span></div>' +
+        '<div><b>Póliza de seguro</b>' + est(d.poliza, 'Registrada', 'No registrada') + '</div><div><b>Estado en Yango</b><span>' + esc(d.estadoYango || '—') + '</span></div><div><b>Contador</b><span>' + esc(d.contador === 'SINPAGO' ? 'CONTAX (sin pago de ese mes)' : d.contador) + '</span></div>' +
       '</div>' +
       '<div class="inf-h">Evolución</div><div class="inf-graf">' +
         '<div><p class="inf-ht">Ingresos por fecha de pago</p>' + barrasSvg(c.fechas.etq, [{ nombre: 'Pagado', color: '#235347', v: c.fechas.v }], 400) + '</div>' +
@@ -344,7 +354,7 @@
       '</div>' +
       '<div class="card mb"><div class="h2">Datos generales</div><div class="datos" style="margin:0">' +
         dato('Razón social', esc(d.razon || '—')) + dato('NIT', '<span class="num">' + esc(d.nit || '—') + '</span>') + dato('Teléfono', '<span class="num">' + esc(d.telefono || '—') + '</span>') + dato('Ciudad', esc(d.ciudad || '—')) + dato('Correo', esc(d.correo || '—')) +
-        dato('Banco', esc(d.banco || '—')) + dato('N.º de cuenta', '<span class="num">' + esc(d.cuenta || '—') + '</span>') + dato('Estado en Yango', esc(d.estadoYango || '—')) + dato('Contador', esc(d.contador)) +
+        dato('Banco', esc(d.banco || '—')) + dato('N.º de cuenta', '<span class="num">' + esc(d.cuenta || '—') + '</span>') + dato('Estado en Yango', esc(d.estadoYango || '—')) + dato('Contador', esc(d.contador === 'SINPAGO' ? 'CONTAX (sin pago de ese mes)' : d.contador)) +
       '</div></div>' +
       '<div class="graf-rejilla mb">' +
         '<div class="card"><div class="h2">Ingresos por fecha de pago <small>últimas 12</small></div><div class="grafico"><canvas id="gInfF"></canvas></div></div>' +
