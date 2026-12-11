@@ -59,6 +59,9 @@
   }
   /* Número tal cual lo espera el banco: número si es solo dígitos (sin cero adelante), si no texto */
   function numOTexto(v) { var t = String(v == null ? '' : v).trim(); return /^[1-9]\d{0,14}$/.test(t) ? Number(t) : t; }
+  /* v112 · CI y N.º de cuenta como los acepta el Banco Ganadero: sin guiones, espacios, puntos ni barras
+     (en BDYango vienen «E-123121» de extranjeros o «100-1546-45654»; con guiones el banco los rechaza o rebota) */
+  function sinGuiones(v) { return String(v == null ? '' : v).replace(/[\s\-–—.\/_]/g, '').toUpperCase(); }
 
   /* ══════════ CUENTAS BANCARIAS ══════════ */
   function cargar() {
@@ -73,7 +76,7 @@
     if (!String(c.nombre || '').trim()) f.push('falta tu nombre completo');
     if (!String(c.ci || '').trim()) f.push('falta tu número de carnet');
     if (Number(c.forma) !== 1 && !Number(c.entidad)) f.push('falta el nombre de tu banco');
-    if (!/^\d{4,20}$/.test(String(c.cuenta || '').trim())) f.push('falta tu número de cuenta');
+    if (!/^\d{4,20}$/.test(sinGuiones(c.cuenta))) f.push('falta tu número de cuenta');
     return f;
   }
   /* Cuenta para pagar: la corregida a mano en CONTROL manda; si no, la de BDYango en vivo; si no, la guardada */
@@ -335,7 +338,7 @@
     var serial = serialExcel(fechaISO);
     return [ENC_BANCO].concat(lineas.map(function (l, i) {
       var c = cuentaDe(l.id) || {}, f1 = Number(c.forma) === 1;
-      return [i + 1, '', numOTexto(c.cuenta), c.nombre || l.titular || l.nombre, numOTexto(c.ci), l.importe, serial, f1 ? 1 : 3, f1 ? 0 : (Number(c.moneda) || 1),
+      return [i + 1, '', numOTexto(sinGuiones(c.cuenta)), c.nombre || l.titular || l.nombre, numOTexto(sinGuiones(c.ci)), l.importe, serial, f1 ? 1 : 3, f1 ? 0 : (Number(c.moneda) || 1),
         f1 ? 0 : Number(c.entidad) || 0, f1 ? 0 : (c.sucursal || 'SCZ'), glosa(l.id, l.factura && l.factura.numero, l.sem), '', c.email || '', '', ''];
     }));
   }
