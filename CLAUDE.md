@@ -49,8 +49,8 @@ El permiso se elige en **Panel → Usuarios → columna CONTROL**. Las reglas de
 ## Cómo se publica
 - GitHub Pages desde la rama `main` (raíz), dominio **https://nummeroscontrol.contaxbolivia.com** (archivo `CNAME`, desde el 19/11/2026). La dirección vieja https://jmenachocntx.github.io/CONTROL-NUMMEROS/ redirige al dominio.
 - `firestore.rules` **no se publica solo**: hay que copiarlo y pegarlo en la consola de Firebase del proyecto `control--nummeros` → Firestore → Reglas → Publicar.
-- Aviso de nueva versión: `version-aviso.js` (copia del de `NUMMEROS_CRM`) muestra «Hay una nueva versión · Actualizar ahora» al publicar; no hay que tocar nada.
-- Versiones: `version` en `config.js` (hoy 114): **un solo número entero que sube de 1 en 1** (99, 100, 101…), igual que el Panel; nada de 2.4.x. También va en el `?v=` de los scripts en `index.html` y en el mensaje del commit (ej. "... (v100)").
+- Aviso de nueva versión: `version-aviso.js` (copia del de `NUMMEROS_CRM`, con `data-nombre="CONTROL"` en `index.html`) muestra desde v115 (16/12/2026) una ventana grande con la imagen `og/portada.jpg` (de la `meta og:image`), «CONTROL se actualizó», «Actualizar ahora» y «Más tarde». En `localhost` se prueba con `?verAviso`. No hay que tocar nada al publicar.
+- Versiones: `version` en `config.js` (hoy 115): **un solo número entero que sube de 1 en 1** (99, 100, 101…), igual que el Panel; nada de 2.4.x. También va en el `?v=` de los scripts en `index.html` y en el mensaje del commit (ej. "... (v100)").
 
 ## Cuidados importantes
 - **El repositorio es PÚBLICO.** Nunca subir contraseñas, archivos `.json` de cuentas de servicio ni datos de clientes.
