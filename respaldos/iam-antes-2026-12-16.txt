@@ -1,0 +1,5 @@
+Permisos (IAM) del proyecto Google Cloud «control--nummeros» ANTES del cambio del 16/12/2026:
+- firebase-adminsdk-fbsvc@control--nummeros.iam.gserviceaccount.com: Administrador de Firebase Authentication, Agente de servicios del administrador del SDK de Firebase Admin, Creador de tokens de cuenta de servicio
+- info@contaxbolivia.com: Propietario (heredado)
+Cambio: se agrega firebase-adminsdk-fbsvc@portal-nummeros.iam.gserviceaccount.com con el rol «Lector de Cloud Datastore» (roles/datastore.viewer),
+para que el robot del Portal lea `padron` y `cuentas` (banco y N.º de cuenta). Para deshacerlo: IAM → quitar ese acceso.
