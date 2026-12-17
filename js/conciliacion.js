@@ -52,6 +52,16 @@
     var a = claveAut(f.autorizacion), b = claveAut(x.aut);
     return !a || !b || a === b || Math.abs((Number(f.importe) || 0) - x.imp) <= 0.05;
   }
+  /* v119 · La IA lee mal fotos de facturas: confunde letras y números del código (P↔9, V↔9…) y a veces el N.º (4↔6).
+     Dos códigos «parecidos» = mismo largo (±2) y al menos 75 % de letras iguales en su lugar (dos facturas distintas
+     del mismo NIT comparten solo el comienzo, que es igual para todas: ~30 %). */
+  function autParecida(a, b) {
+    a = claveAut(a); b = claveAut(b);
+    if (a.length < 20 || b.length < 20 || Math.abs(a.length - b.length) > 2) return false;
+    var n = Math.min(a.length, b.length), iguales = 0;
+    for (var i = 0; i < n; i++) if (a[i] === b[i]) iguales++;
+    return iguales / Math.max(a.length, b.length) >= 0.75;
+  }
   function leerFilas(filas, c) {
     var txt = function (f, k) { return c[k] >= 0 ? String(f[c[k]] == null ? '' : f[c[k]]).trim() : ''; };
     return filas.map(function (f) {
@@ -144,15 +154,15 @@
     filas.sort(function (a, b) { return turno(a) - turno(b) || String(a.x.fecha).localeCompare(String(b.x.fecha)); });
     var ligadas = {};
     var res = filas.map(function (o) {
-      var x = o.x, link = o.link;
+      var x = o.x, link = o.link, leidaMal = false, reemplaza = false;
       var fin = function (r, det, p, como, id) {
         var f = link;
-        if (!f && r !== 'duplicada' && p && p.f && p.f.estado !== 'rechazada') f = p.f; // la factura que cubre el pago no es la duplicada
+        if (!f && !reemplaza && r !== 'duplicada' && p && p.f && p.f.estado !== 'rechazada') f = p.f; // la factura que cubre el pago no es la duplicada
         if (f) ligadas[f._id] = 1;
         var quien = p ? p.id : (id || (f ? f.id : '')), lista = pagosDe[quien] || [];
         return Object.assign({}, x, { r: r, det: det || '', como: como || '', id: quien, nombre: p ? p.nombre : (f ? f.nombre : (lista[0] ? lista[0].nombre : nombreDe[quien] || '')), semana: p ? p.semana : '',
           pago: p ? p.importe : 0, tipo: p ? p.tipo : '', uid: p ? p.uid : (f ? f.uid : (lista[0] ? lista[0].uid : '')), fid: f ? f._id : '', fest: f ? f.estado : '', forig: f ? (f.origen || '') : '', fmotivo: f ? (f.motivo || '') : '',
-          cnit: (nits[quien] || []).join(', '), contador: contadorDe(quien), abiertos: r === 'coincide' ? '' : textoPagos(lista) }, datosFactura(f));
+          cnit: (nits[quien] || []).join(', '), contador: contadorDe(quien), abiertos: r === 'coincide' ? '' : textoPagos(lista), leidaMal: leidaMal && f ? 1 : 0, reemplaza: reemplaza ? 1 : 0 }, datosFactura(f));
       };
       var ident = function () {
         if (link) return conGemelos({ ids: [String(link.id)], por: 'factura' });
@@ -193,13 +203,26 @@
         }
       }
       if (!link) { var mismo = eq[0] && porIdNum[eq[0].id + '|' + x.num]; if (mismo && mismo.estado !== 'rechazada' && esLaMisma(mismo, x)) link = mismo; }
+      // v119 · La factura que subió es esta misma, pero la IA leyó mal el N.º o el código: mismo importe, misma fecha,
+      // mismo NIT (o sin NIT) y código casi igual. Se toma como la misma y al registrarla se corrigen N.º y código con Impuestos.
+      if (!link) {
+        var lm = eq.map(function (q) { return q.f; }).filter(function (f) {
+          return f && f.estado !== 'rechazada' && !f.verificacion && f.origen !== 'contax' && igual(Number(f.importe) || 0, x.imp) &&
+            (!limpiaNum(f.nitEmisor) || !x.nit || limpiaNum(f.nitEmisor) === x.nit) && x.fecha && fechaRCV(f.fechaEmision) === x.fecha && autParecida(f.autorizacion, x.aut);
+        })[0];
+        if (lm) { link = lm; leidaMal = true; }
+      }
       var p = elegir(eq, x, link);
+      // v119 · Ese pago tiene una factura OBSERVADA (hay que volver a emitirla) y esta es la nueva, del mismo importe: la reemplaza
+      if (!p && !link) { p = eq.slice().sort(orden).filter(function (q) { return q.f && q.f.estado === 'observada' && !q.f.verificacion; })[0] || null; if (p) reemplaza = true; }
       if (!p) return fin('dudosa', 'Ese pago ya tiene otra factura con otro número', eq[0]);
       usados[p.id + '|' + p.semana] = 1; cubre[p.id + '|' + p.semana] = x.num;
       var conocidos = nits[p.id] || [];
       if (x.nit && conocidos.length && conocidos.indexOf(x.nit) < 0) return fin('nitDistinto', 'Tenemos el NIT ' + conocidos[0], p);
       var min = desdeCuando(p.semana);
       if (x.fecha && min && x.fecha < min) return fin('fechaAntes', 'Esa semana se podía facturar desde el ' + X.fecha(min), p);
+      if (leidaMal) return fin('coincide', 'La IA leyó mal la foto (N.º ' + (link.numero || 's/n') + '): se corrigen N.º y código con Impuestos', p, 'factura del Portal, leída mal por la IA');
+      if (reemplaza) return fin('coincide', 'Reemplaza a la factura observada N.º ' + (p.f.numero || 's/n'), p, who.por === 'nit' ? 'NIT e importe · nueva factura' : 'nombre e importe · nueva factura');
       return fin('coincide', '', p, who.por === 'nombre' ? (conocidos.length ? 'nombre, NIT e importe' : 'nombre e importe') : who.por === 'nit' ? 'NIT e importe' : 'factura del Portal');
     });
 
@@ -309,6 +332,8 @@
       var f = porId[x.fid] || {}, d = v;
       if (f.estado !== 'aprobada') Object.assign(d, { estado: 'aprobada', revisadoPor: S.usuario.email, revisado: X.servidor(), motivo: '' });
       if (!limpiaNum(f.numero)) d.numero = x.num;           // las de CONTAX se marcan sin número: se completan con el Excel
+      if (x.leidaMal && x.num && limpiaNum(f.numero) !== x.num) { d.numero = x.num; d.numeroLeidoIA = f.numero || ''; } // v119: manda el N.º de Impuestos
+      if (x.leidaMal && x.fecha && fechaRCV(f.fechaEmision) !== x.fecha) d.fechaEmision = x.fecha;
       if (!limpiaNum(f.nitEmisor)) d.nitEmisor = x.nit;
       if (!f.razonEmisor) d.razonEmisor = x.nom;
       if (x.aut && claveAut(f.autorizacion) !== claveAut(x.aut)) d.autorizacion = x.aut; // manda el código del Excel
