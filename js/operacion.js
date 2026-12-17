@@ -536,6 +536,8 @@
           // v110 · Lo que de verdad sale en la planilla del banco: los listos menos los que no tienen cuenta bancaria completa
           (function () {
             if (!X.banco || !D.cuentas) return '<div class="kpi"><small>Sale en la planilla del banco</small><b class="num">…</b><em>cargando cuentas bancarias</em></div>';
+            // v117 · Sin BDYango no hay cuentas: no mostrar «Bs 0,00» como si nadie tuviera cuenta
+            if (D.bdyango && D.bdyango.error) return '<div class="kpi alerta"><small>Sale en la planilla del banco</small><b class="num">…</b><em>' + (D.bdyango.reintentando ? 'BDYango no respondió: reintentando solo…' : 'No se pudieron leer las cuentas de BDYango. Recarga la página en un minuto.') + '</em></div>';
             var a = X.banco.armar(listos), sc = X.redondear(a.sinCuenta.reduce(function (t, x) { return t + (Number(x.importe) || 0); }, 0));
             return '<div class="kpi"><small>Sale en la planilla del banco</small><b class="num">' + bs(a.total) + '</b><em>' + entero(a.lineas.length) + ' pagos · ' + entero(a.pagan.length) + ' repartidores</em>' +
               (a.sinCuenta.length ? '<em style="display:block">' + entero(a.sinCuenta.length) + ' sin cuenta bancaria quedan fuera: ' + bs(sc) + '</em>' : '<em style="display:block">todos tienen cuenta bancaria</em>') + '</div>';
@@ -676,6 +678,8 @@
   /* Planilla de pago: archivo de carga masiva del Banco Ganadero (js/banco.js), una fila por semana pagada.
      Los listos sin cuenta bancaria quedan fuera y se avisan. */
   function planilla(ev) {
+    // v117 · Sin cuentas de BDYango todos saldrían «sin datos bancarios»: no se genera la planilla
+    if (!D.bdyango || D.bdyango.error) { X.aviso(D.bdyango ? 'No se pudieron leer las cuentas bancarias de BDYango. Espera un minuto y recarga la página antes de generar la planilla.' : 'Todavía se están cargando las cuentas bancarias de BDYango. Espera unos segundos.'); return; }
     var listos = ev.filter(function (e) { return e.listo; }), ret = ev.filter(function (e) { return !e.listo; });
     // v2.4.95: con repartidores marcados en «Listos», solo ellos (los demás listos siguen pendientes para la próxima planilla)
     var marcados = listos.filter(function (e) { return P.sel[String(e.r.id)]; }), fueraSel = marcados.length ? listos.length - marcados.length : 0;

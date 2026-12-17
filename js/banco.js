@@ -698,7 +698,16 @@
   function cargarBDYango(forzar) {
     if (bdyPromesa && !forzar) return bdyPromesa;
     if (!forzar) D.bdyango = null;
-    bdyPromesa = X.puente('admin_ctrl_hoja', { hoja: 'bdyango' }).then(function (r) {
+    // v117 · Google a veces responde 429 (demasiadas consultas): se reintenta solo hasta 3 veces (15 s, 30 s, 60 s)
+    var leer = function (intento) {
+      return X.puente('admin_ctrl_hoja', { hoja: 'bdyango' }).catch(function (e) {
+        if (intento >= 3) throw e;
+        console.warn('BDYango: reintento ' + (intento + 1) + ':', e);
+        D.bdyango = { cuentas: {}, lista: [], error: (e.message || 'No se pudo leer BDYango.'), reintentando: true };
+        return new Promise(function (ok) { setTimeout(ok, 15000 * Math.pow(2, intento)); }).then(function () { return leer(intento + 1); });
+      });
+    };
+    bdyPromesa = leer(0).then(function (r) {
       var b = filasBDYango(r.hojas.map(function (h) { return { nombre: h.nombre, enc: h.filas[0] || [], filas: h.filas.slice(1) }; }));
       D.bdyango = { cuentas: b.cuentas, lista: Object.keys(b.todos).map(function (id) { return b.todos[id]; }), sinBanco: b.sinBanco, desconocidos: b.desconocidos, leido: r.leido };
       // Repartidores sin nombre (por ejemplo los que no están en la hoja BDYANGO del robot): se toma el de BDYango
