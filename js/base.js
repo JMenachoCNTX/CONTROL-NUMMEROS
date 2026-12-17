@@ -212,6 +212,21 @@
     var s = ''; for (var i = 0; i < (n || 3); i++) s += b;
     return '<div class="rejilla r3">' + s + '</div>';
   }
+  /* 5b · v118 · Esqueleto de página mientras se traen los datos: título, lo que ya llegó (✓) y lo que falta, cuadros y tabla */
+  function esqueletoPagina(p) {
+    var kpi = '<div class="nm-esqueleto esq-kpi" aria-hidden="true"><div class="nm-linea corta"></div><div class="nm-linea alta"></div><div class="nm-linea media"></div></div>';
+    var fila = function (i) { return '<div class="nm-fila-esq"><div class="nm-linea" style="max-width:' + (90 + (i * 37) % 80) + 'px"></div><div class="nm-linea"></div><div class="nm-linea" style="max-width:' + (60 + (i * 23) % 50) + 'px"></div><div class="nm-linea" style="max-width:90px"></div></div>'; };
+    var filas = ''; for (var i = 0; i < 8; i++) filas += fila(i);
+    return titulo(PAG[p].t, 'Cargando datos…') +
+      '<div class="esq-pasos" id="cargaPasos">' + pasosCarga() + '</div>' +
+      '<div class="rejilla r4 mb">' + kpi + kpi + kpi + kpi + '</div>' +
+      '<div class="nm-esqueleto esq-tabla" aria-hidden="true"><div class="nm-fila-esq esq-cab"><div class="nm-linea"></div><div class="nm-linea"></div><div class="nm-linea"></div><div class="nm-linea"></div></div>' + filas + '</div>';
+  }
+  function pasosCarga() {
+    return (S.cargando || []).map(function (x) {
+      return '<span class="esq-paso' + (x.ok ? ' ok' : '') + '">' + (x.ok ? ic('check') : anilloBoton()) + esc(x.t) + '</span>';
+    }).join('');
+  }
   /* 6 · Los clásicos trabajando (arranque y procesos largos) */
   var CLASICOS = [
     { foto: 'pitagoras-tablet', nombre: 'Pitágoras', frase: 'Pitágoras está contando los pagos de la semana…' },
@@ -457,9 +472,11 @@
     if (CTRL.graficos) { CTRL.graficos.forEach(function (g) { try { g.destroy(); } catch (e) { } }); CTRL.graficos = []; }
     var el = document.getElementById('pagina');
     if (!el) return;
-    el.innerHTML = PAG[p].render();
+    var esq = S.cargando && p !== 'inicio';
+    el.innerHTML = esq ? esqueletoPagina(p) : PAG[p].render();
+    el.classList.toggle('aparece', !esq && !!S.recienCargado); S.recienCargado = false;
     activarComunes(el);
-    if (PAG[p].despues) PAG[p].despues(el);
+    if (!esq && PAG[p].despues) PAG[p].despues(el);
     pintarMenu(); pintarCabecera();
     var ct = document.getElementById('cabTitulo'), h1 = el.querySelector('.pg-tit h1');
     if (ct) ct.innerHTML = h1 ? h1.innerHTML : PAG[p].t;
@@ -910,17 +927,24 @@
       CTRL.banco ? CTRL.banco.cargar().then(function () { CTRL.banco.cargarBDYango(); }) : null
     ]);
   }
+  /* v118 · Sin pantalla de espera: la página muestra su esqueleto y marca con ✓ cada parte que va llegando */
   function recargarTodo(conAviso, forzar) {
-    clasicos(true);
-    textoClasicos('Trayendo los datos del portal…');
     if (CTRL.clientesCONTAX) { CTRL.clientesCONTAX.cargar(true); CTRL.clientesCONTAX.cargarCobertura(); }
-    return Promise.all([cargarRepartidores(forzar), cargarSync(), cargarContenido(), cargarControl()]).then(function () {
+    var partes = [['Repartidores y pagos', cargarRepartidores(forzar)], ['Estado del portal', cargarSync()], ['Contenido', cargarContenido()], ['Excepciones y cuentas', cargarControl()]];
+    S.cargando = partes.map(function (x) { return { t: x[0], ok: false }; });
+    refrescar();
+    return Promise.all(partes.map(function (x, i) {
+      return Promise.resolve(x[1]).then(function (v) {
+        if (S.cargando) { S.cargando[i].ok = true; var el = document.getElementById('cargaPasos'); if (el) el.innerHTML = pasosCarga(); }
+        return v;
+      });
+    })).then(function () {
       escucharFacturas();
-      clasicos(false);
+      S.cargando = null; S.recienCargado = true;
       refrescar();
       if (conAviso) aviso('Datos actualizados');
     }, function (e) {
-      console.error(e); clasicos(false);
+      console.error(e); S.cargando = null;
       aviso(/permission|insufficient/i.test(e && e.message) ? 'Sin permiso para leer el portal. Revisa tu rol o las reglas.' : 'No se pudieron traer los datos. Revisa tu conexión.');
       refrescar();
     });
